@@ -1,6 +1,6 @@
 /**
  * Authentification côté serveur : vérifie la session Clerk puis charge le
- * profil Luna associé. Supabase reste la base de données applicative.
+ * profil Luna associé. Neon Postgres stocke les données applicatives.
  */
 import { auth, clerkClient, type User as ClerkUser } from "@clerk/tanstack-react-start/server";
 import { sqlDb as supabaseAdmin } from "@/integrations/neon/query-adapter";
