@@ -21,17 +21,18 @@ export type ViewId =
   | "historique"
   | "parametres";
 
-export type AiProviderId = "lovable" | "zai" | "openai" | "anthropic" | "demo";
+export type AiProviderId = "lovable" | "xkiro" | "groq" | "requesty" | "cohere" | "zai" | "openai" | "anthropic" | "demo";
 
 /** Préférences d'interface stockées côté compte (JSON). */
 export const BUILTIN_MODELS = [
-  { id: "openai/gpt-6-astra", label: "GPT-6 Astra", note: "Recommandé — le plus fort pour le code et les UI" },
-  { id: "google/gemini-4-argon", label: "Gemini 4 Argon", note: "Très fort sur les gros scripts et systèmes complexes" },
-  { id: "openai/gpt-6-sol", label: "GPT-6 Sol", note: "Équilibré, plus rapide" },
-  { id: "google/gemini-3.8-flash", label: "Gemini 3.8 Flash", note: "Le plus rapide" },
+  { id: "xkiro/qwen/qwen3.8-max:free", label: "Qwen 3.8 Max Free", note: "xKiro — gratuit, puissant pour le code" },
+  { id: "groq/openai/gpt-oss-120b", label: "GPT OSS 120B", note: "Groq — très rapide, excellent pour le code" },
+  { id: "groq/llama-3.3-70b-versatile", label: "Llama 3.3 70B", note: "Groq — polyvalent et rapide" },
+  { id: "requesty/google/gemma-4-31b-it", label: "Gemma 4 31B", note: "Requesty — modèle gratuit, repli intelligent" },
+  { id: "cohere/command-a-03-2025", label: "Command A", note: "Cohere — raisonnement et systèmes" },
 ] as const;
 export type BuiltinModelId = (typeof BUILTIN_MODELS)[number]["id"];
-export const DEFAULT_BUILTIN_MODEL: BuiltinModelId = "openai/gpt-6-astra";
+export const DEFAULT_BUILTIN_MODEL: BuiltinModelId = "xkiro/qwen/qwen3.8-max:free";
 
 export interface UserPreferences {
   defaultLevel: ScriptLevel;

@@ -5,7 +5,7 @@
  */
 import { apiFetch } from "@/lib/api-client";
 import { useCallback, useEffect, useState } from "react";
-import { ArrowRight, Bot, Bug, Gamepad2, Hammer, Loader2, Sparkles } from "lucide-react";
+import { ArrowRight, Bot, Bug, Gamepad2, Hammer, Layers3, Loader2, Rocket, Sparkles, WandSparkles, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { UserAvatar } from "@/components/luna/user-avatar";
@@ -102,6 +102,53 @@ export function DashboardView() {
           Paramètres
         </Button>
       </div>
+
+      {/* Centre de mission Luna */}
+      <section className="relative mt-8 overflow-hidden rounded-2xl border border-violet-500/25 bg-gradient-to-br from-violet-600/18 via-zinc-950 to-sky-500/10 p-5 shadow-[0_24px_80px_-48px_rgba(124,58,237,.55)] sm:p-7">
+        <div aria-hidden="true" className="absolute -right-20 -top-24 h-72 w-72 rounded-full bg-violet-500/20 blur-[90px]" />
+        <div aria-hidden="true" className="absolute bottom-0 right-1/3 h-32 w-32 rounded-full bg-sky-400/10 blur-[70px]" />
+        <div className="relative flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
+          <div className="max-w-2xl">
+            <span className="inline-flex items-center gap-2 rounded-full border border-violet-400/25 bg-violet-500/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.16em] text-violet-200">
+              <Zap className="h-3 w-3 fill-current" aria-hidden="true" />
+              Luna Agent actif
+            </span>
+            <h2 className="mt-4 text-2xl font-bold tracking-tight text-zinc-50 sm:text-3xl">
+              Transforme une idée en jeu Roblox réel.
+            </h2>
+            <p className="mt-2 max-w-xl text-[13.5px] leading-relaxed text-zinc-400">
+              Luna peut concevoir la boucle de gameplay, générer les scripts, construire les
+              objets 3D, créer les VFX et exporter un .rbxlx jouable.
+            </p>
+          </div>
+          <Button
+            onClick={() => setView("mission")}
+            className="h-11 shrink-0 gap-2 bg-violet-600 px-5 text-white shadow-lg shadow-violet-950/40 hover:bg-violet-500"
+          >
+            <Rocket className="h-4 w-4" aria-hidden="true" />
+            Créer mon jeu
+            <ArrowRight className="h-4 w-4" aria-hidden="true" />
+          </Button>
+        </div>
+
+        <div className="relative mt-6 grid gap-2 sm:grid-cols-3">
+          {[
+            { icon: WandSparkles, title: "Construire", text: "Scripts, UI, gameplay" },
+            { icon: Layers3, title: "Composer", text: "Modèles, VFX, audio" },
+            { icon: Rocket, title: "Exporter", text: "Jeu .rbxlx complet" },
+          ].map((item) => (
+            <div key={item.title} className="flex items-center gap-3 rounded-xl border border-white/8 bg-black/20 px-3 py-3 backdrop-blur-sm">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-violet-400/20 bg-violet-500/10">
+                <item.icon className="h-4 w-4 text-violet-300" aria-hidden="true" />
+              </span>
+              <div>
+                <p className="text-[12.5px] font-semibold text-zinc-100">{item.title}</p>
+                <p className="text-[11px] text-zinc-500">{item.text}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
 
       {/* Statistiques */}
       <div className="mt-8 grid gap-4 sm:grid-cols-3">

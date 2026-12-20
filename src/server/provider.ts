@@ -28,7 +28,7 @@ export function aiProviderLabel(): AiProviderId {
   return availableProvider();
 }
 
-const GATEWAY_MODEL = "openai/gpt-6-astra";
+const GATEWAY_MODEL = "xkiro/qwen/qwen3.8-max:free";
 
 /** Consignes communes : qualité des builds UI et du Luau, ajoutées à chaque assistant. */
 const QUALITY_GUIDE = `
@@ -66,6 +66,7 @@ async function callGateway(system: string, messages: AiMessage[], model: string 
         case "openai/gpt-6-astra": return streamChatCompletion({ ...payload, model: "openai/gpt-6-astra" });
         default: throw new AiGatewayError(400, "Modèle Luna inconnu. Choisis un modèle intégré disponible.");
       }
+
     })();
     let content = "";
     for await (const event of stream) {
@@ -85,6 +86,80 @@ async function callGateway(system: string, messages: AiMessage[], model: string 
   }
 }
 
+interface OpenAiCompatibleResponse {
+  choices?: Array<{ message?: { content?: string } }>;
+  error?: { message?: string };
+}
+
+async function callOpenAiCompatible(
+  baseUrl: string,
+  apiKey: string,
+  model: string,
+  system: string,
+  messages: AiMessage[],
+  mode: ThinkingMode,
+): Promise<string> {
+  const response = await fetch(`${baseUrl}/chat/completions`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      model,
+      messages: [{ role: "system", content: system }, ...messages],
+      temperature: 0.25,
+      max_tokens: 8192,
+      ...(mode === "thinking" ? { reasoning_effort: "high" } : {}),
+    }),
+    signal: AbortSignal.timeout(90_000),
+  });
+  const data = (await response.json().catch(() => null)) as OpenAiCompatibleResponse | null;
+  if (!response.ok || data?.error) {
+    throw new AiGatewayError(response.status, data?.error?.message ?? `Le fournisseur IA a répondu ${response.status}.`);
+  }
+  const content = data?.choices?.[0]?.message?.content;
+  if (!content?.trim()) throw new AiGatewayError(502, "Réponse du modèle vide.");
+  return content;
+}
+
+async function callCohere(
+  apiKey: string,
+  model: string,
+  system: string,
+  messages: AiMessage[],
+  mode: ThinkingMode,
+): Promise<string> {
+  const response = await fetch("https://api.cohere.com/v2/chat", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      model,
+      messages: [
+        { role: "system", content: system },
+        ...messages.map((message) => ({ role: message.role, content: message.content })),
+      ],
+      temperature: 0.25,
+      max_tokens: 8192,
+      ...(mode === "thinking" ? { thinking: { type: "enabled" } } : {}),
+    }),
+    signal: AbortSignal.timeout(90_000),
+  });
+  const data = (await response.json().catch(() => null)) as {
+    message?: { content?: Array<{ type?: string; text?: string }> };
+    error?: { message?: string };
+  } | null;
+  if (!response.ok || data?.error) {
+    throw new AiGatewayError(response.status, data?.error?.message ?? `Cohere a répondu ${response.status}.`);
+  }
+  const content = data?.message?.content?.map((part) => part.text ?? "").join("") ?? "";
+  if (!content.trim()) throw new AiGatewayError(502, "Réponse Cohere vide.");
+  return content;
+}
+
 /* ------------------------------------------------------------------ */
 /* Point d'entrée unique                                               */
 /* ------------------------------------------------------------------ */
@@ -100,8 +175,55 @@ export async function callLuna(
   thinkingMode: ThinkingMode = "standard"
 ): Promise<AiCallResult> {
   const fullSystem = system + QUALITY_GUIDE + (thinkingMode === "thinking" ? THINKING_GUIDE : "");
-  const content = await callGateway(fullSystem, messages, model, thinkingMode);
-  return { content, provider: "lovable", demo: false };
+  const attempts: Array<{ provider: AiProviderId; run: () => Promise<string> }> = [];
+  const xkiroKey = process.env.XKIRO_API_KEY;
+  const groqKey = process.env.GROQ_API_KEY;
+  const cohereKey = process.env.COHERE_API_KEY;
+  const requestyKey = process.env.REQUESTY_API_KEY ?? process.env.ORCAROUTER_API_KEY;
+
+  if (model.startsWith("xkiro/") && xkiroKey) {
+    attempts.push({
+      provider: "xkiro",
+      run: () => callOpenAiCompatible("https://api.xkiro.com/v1", xkiroKey, model.slice(6), fullSystem, messages, thinkingMode),
+    });
+  }
+  if (model.startsWith("groq/") && groqKey) {
+    attempts.push({
+      provider: "groq",
+      run: () => callOpenAiCompatible("https://api.groq.com/openai/v1", groqKey, model.slice(5), fullSystem, messages, thinkingMode),
+    });
+  }
+  if (model.startsWith("cohere/") && cohereKey) {
+    attempts.push({
+      provider: "cohere",
+      run: () => callCohere(cohereKey, model.slice(7), fullSystem, messages, thinkingMode),
+    });
+  }
+  if (model.startsWith("requesty/") && requestyKey) {
+    attempts.push({
+      provider: "requesty",
+      run: () => callOpenAiCompatible("https://router.requesty.ai/v1", requestyKey, model.slice(9), fullSystem, messages, thinkingMode),
+    });
+  }
+
+  if (!model.startsWith("xkiro/") && xkiroKey) attempts.push({ provider: "xkiro", run: () => callOpenAiCompatible("https://api.xkiro.com/v1", xkiroKey, "qwen/qwen3.8-max:free", fullSystem, messages, thinkingMode) });
+  if (!model.startsWith("groq/") && groqKey) attempts.push({ provider: "groq", run: () => callOpenAiCompatible("https://api.groq.com/openai/v1", groqKey, "llama-3.3-70b-versatile", fullSystem, messages, thinkingMode) });
+  if (!model.startsWith("requesty/") && requestyKey) attempts.push({ provider: "requesty", run: () => callOpenAiCompatible("https://router.requesty.ai/v1", requestyKey, "google/gemma-4-31b-it", fullSystem, messages, thinkingMode) });
+  if (!model.startsWith("cohere/") && cohereKey) attempts.push({ provider: "cohere", run: () => callCohere(cohereKey, "command-a-03-2025", fullSystem, messages, thinkingMode) });
+  if (process.env.LOVABLE_API_KEY) attempts.push({ provider: "lovable", run: () => callGateway(fullSystem, messages, "openai/gpt-6-astra", thinkingMode) });
+
+  const errors: string[] = [];
+  for (const attempt of attempts) {
+    try {
+      const content = await attempt.run();
+      return { content, provider: attempt.provider, demo: false };
+    } catch (error) {
+      errors.push(`${attempt.provider}: ${error instanceof Error ? error.message : "erreur inconnue"}`);
+      console.warn("[Luna AI] fournisseur indisponible", attempt.provider, error);
+    }
+  }
+
+  throw new AiGatewayError(502, `Aucun fournisseur IA serveur n'est disponible. ${errors.join(" · ")}`);
 }
 
 /* ------------------------------------------------------------------ */

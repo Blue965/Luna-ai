@@ -194,7 +194,7 @@ export function AppShell() {
   return (
     <div className="flex min-h-dvh bg-zinc-950">
       {/* Sidebar desktop */}
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 border-r border-zinc-800/70 bg-sidebar lg:block">
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 border-r border-zinc-800/70 bg-gradient-to-b from-zinc-950 via-sidebar to-zinc-950 lg:block">
         <SidebarContent />
       </aside>
 

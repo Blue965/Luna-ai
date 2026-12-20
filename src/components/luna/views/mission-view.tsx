@@ -497,25 +497,25 @@ export function MissionView() {
             <Loader2 className="h-6 w-6 animate-spin text-violet-400" aria-hidden="true" />
           </div>
         ) : entries.length === 0 ? (
-          <div className="flex h-full flex-col items-center justify-center gap-4 text-center">
-            <span className="flex h-14 w-14 items-center justify-center rounded-2xl border border-zinc-800 bg-zinc-900">
-              <Bot className="h-6 w-6 text-zinc-600" aria-hidden="true" />
+          <div className="relative flex h-full flex-col items-center justify-center gap-5 overflow-hidden text-center">
+            <div aria-hidden="true" className="absolute h-72 w-72 rounded-full bg-violet-500/10 blur-[90px]" />
+            <span className="relative flex h-16 w-16 items-center justify-center rounded-2xl border border-violet-500/30 bg-gradient-to-br from-violet-500/20 to-sky-500/10 shadow-[0_0_50px_-20px_rgba(139,92,246,.7)]">
+              <LunaMark className="h-7 w-7" />
             </span>
-            <div>
-              <p className="text-[15px] font-medium text-zinc-300">Discute avec Luna — elle agit vraiment</p>
-              <p className="mx-auto mt-1 max-w-md text-[13px] leading-relaxed text-zinc-500">
-                Luna crée des systèmes, des GUI, animations et effets, agit dans Studio et peut exporter
-                un jeu complet en .rbxlx avec les modèles intégrés, sans clé API. Tu acceptes le plan,
-                puis tu vois chaque action en direct.
+            <div className="relative">
+              <p className="text-[17px] font-semibold tracking-tight text-zinc-100">Que veux-tu créer dans Roblox ?</p>
+              <p className="mx-auto mt-2 max-w-lg text-[13px] leading-relaxed text-zinc-500">
+                Décris ton idée en langage naturel. Luna propose un plan, puis construit les
+                scripts, objets, effets et systèmes après ton accord.
               </p>
             </div>
-            <div className="flex max-w-xl flex-wrap justify-center gap-2">
+            <div className="relative grid w-full max-w-2xl gap-2 sm:grid-cols-2">
               {SUGGESTIONS(user?.username ?? "toi").map((s) => (
                 <button
                   key={s}
                   type="button"
                   onClick={() => void send(s)}
-                  className="rounded-full border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-[12px] text-zinc-400 transition-colors hover:border-violet-500/40 hover:text-violet-300"
+                  className="rounded-xl border border-zinc-800 bg-zinc-900/70 px-4 py-3 text-left text-[12.5px] leading-relaxed text-zinc-400 transition-all hover:-translate-y-0.5 hover:border-violet-500/40 hover:bg-violet-500/8 hover:text-violet-200"
                 >
                   {s}
                 </button>
