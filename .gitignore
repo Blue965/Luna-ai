@@ -36,3 +36,7 @@ pnpm-debug.log*
 
 # Clerk
 .clerk/
+.vercel
+
+# Supabase CLI local state
+supabase/.temp/

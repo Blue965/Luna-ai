@@ -13,7 +13,7 @@
  *   et renvoie le résultat (modèle "pull", aucun appel entrant vers la machine
  *   de l'utilisateur — compatible avec tous les réseaux).
  */
-import { supabaseAdmin } from "@/integrations/supabase/client.server";
+import { sqlDb as supabaseAdmin } from "@/integrations/neon/query-adapter";
 import type { StudioLogView } from "@/lib/types";
 
 /** Une connexion est considérée vivante si un heartbeat est plus récent que ça. */

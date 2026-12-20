@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ accepted: false, enqueue: vi.fn(), filters: [] as Array<[string, unknown]> }));
-vi.mock("@/integrations/supabase/client.server", () => ({ supabaseAdmin: {
+vi.mock("@/integrations/neon/query-adapter", () => ({ sqlDb: {
   from: () => {
     const query = {
       select: () => query,

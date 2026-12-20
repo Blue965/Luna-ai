@@ -13,7 +13,7 @@
  * - La liste des modèles est publique et mise en cache en mémoire (15 min)
  *   pour ne pas marteler l'API OpenRouter.
  */
-import { supabaseAdmin } from "@/integrations/supabase/client.server";
+import { sqlDb as supabaseAdmin } from "@/integrations/neon/query-adapter";
 import { decryptSecret, keyHint } from "@/server/crypto";
 import type { AiMessage } from "@/server/provider";
 import { BUILTIN_MODELS, DEFAULT_BUILTIN_MODEL } from "@/lib/types";

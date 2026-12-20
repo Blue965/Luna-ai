@@ -3,7 +3,7 @@
  * profil Luna associé. Supabase reste la base de données applicative.
  */
 import { auth, clerkClient, type User as ClerkUser } from "@clerk/tanstack-react-start/server";
-import { supabaseAdmin } from "@/integrations/supabase/client.server";
+import { sqlDb as supabaseAdmin } from "@/integrations/neon/query-adapter";
 
 export interface LunaUser {
   id: string;
@@ -38,9 +38,13 @@ type ProfileRow = {
   openrouter_key_enc: string | null;
   openrouter_key_hint: string | null;
   openrouter_model: string | null;
-  openrouter_verified_at: string | null;
-  created_at: string;
+  openrouter_verified_at: string | Date | null;
+  created_at: string | Date;
 };
+
+function toIso(value: string | Date): string {
+  return value instanceof Date ? value.toISOString() : value;
+}
 
 export function rowToUser(row: ProfileRow): LunaUser {
   return {
@@ -55,8 +59,8 @@ export function rowToUser(row: ProfileRow): LunaUser {
     openrouterKeyEnc: row.openrouter_key_enc,
     openrouterKeyHint: row.openrouter_key_hint,
     openrouterModel: row.openrouter_model,
-    openrouterVerifiedAt: row.openrouter_verified_at,
-    createdAt: row.created_at,
+    openrouterVerifiedAt: row.openrouter_verified_at ? toIso(row.openrouter_verified_at) : null,
+    createdAt: toIso(row.created_at),
   };
 }
 
@@ -90,73 +94,16 @@ function clerkDisplayName(user: ClerkUser): string | null {
   return name || user.username || null;
 }
 
-function mappedSupabaseUserId(user: ClerkUser): string | null {
-  const value = user.privateMetadata.supabaseUserId;
-  return typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)
-    ? value
-    : null;
-}
-
-async function findSupabaseUserByEmail(email: string): Promise<string | null> {
-  const { data, error } = await supabaseAdmin.auth.admin.listUsers({ page: 1, perPage: 1000 });
-  if (error) throw error;
-  const normalized = email.trim().toLowerCase();
-  return data.users.find((user) => user.email?.toLowerCase() === normalized)?.id ?? null;
-}
-
-async function createSupabaseIdentity(user: ClerkUser, email: string | null): Promise<string> {
-  const identityEmail =
-    email ??
-    `clerk-${user.id.replace(/[^a-z0-9]/gi, "").slice(0, 24).toLowerCase()}@luna.invalid`;
-  const password = `clerk_${crypto.randomUUID()}_${crypto.randomUUID()}`;
-  const { data, error } = await supabaseAdmin.auth.admin.createUser({
-    email: identityEmail,
-    password,
-    email_confirm: true,
-    user_metadata: {
-      pseudo: user.username ?? null,
-      full_name: clerkDisplayName(user),
-      avatar_url: user.imageUrl,
-    },
-  });
-  if (error || !data.user) throw error ?? new Error("Impossible de créer l'identité Supabase.");
-  return data.user.id;
-}
-
-async function saveSupabaseUserMapping(user: ClerkUser, supabaseUserId: string): Promise<void> {
-  await clerkClient().users.updateUserMetadata(user.id, {
-    privateMetadata: {
-      ...user.privateMetadata,
-      supabaseUserId,
-    },
-  });
-}
-
-async function resolveSupabaseUserId(user: ClerkUser): Promise<string> {
-  const mappedId = mappedSupabaseUserId(user);
-  if (mappedId) {
-    const { data, error } = await supabaseAdmin.auth.admin.getUserById(mappedId);
-    if (!error && data.user) return mappedId;
-  }
-
-  const email = clerkEmail(user);
-  const existingId = email ? await findSupabaseUserByEmail(email) : null;
-  const supabaseUserId = existingId ?? (await createSupabaseIdentity(user, email));
-  await saveSupabaseUserMapping(user, supabaseUserId);
-  return supabaseUserId;
-}
-
 export async function getAuthenticatedUser(request: Request): Promise<AuthenticatedUser | null> {
   void request;
   const session = await auth();
   if (!session.isAuthenticated || !session.userId) return null;
 
   const clerkUser = await clerkClient().users.getUser(session.userId);
-  const supabaseUserId = await resolveSupabaseUserId(clerkUser);
   const email = clerkEmail(clerkUser);
   const user =
-    (await loadUser(supabaseUserId)) ??
-    (await ensureProfile(supabaseUserId, email, {
+    (await loadUser(clerkUser.id)) ??
+    (await ensureProfile(clerkUser.id, email, {
       pseudo: clerkUser.username,
       full_name: clerkDisplayName(clerkUser),
       avatar_url: clerkUser.imageUrl,

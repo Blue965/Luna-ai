@@ -10,7 +10,7 @@
  *   1. au chat classique (POST /api/ai/mission) ;
  *   2. à l'exécution d'un plan accepté (POST /api/ai/mission/plan).
  */
-import { supabaseAdmin } from "@/integrations/supabase/client.server";
+import { sqlDb as supabaseAdmin } from "@/integrations/neon/query-adapter";
 import { extractJsonObject, callLuna, type AiMessage } from "@/server/provider";
 import { getSystemPrompt } from "@/server/prompts";
 import type { UserOpenRouterContext } from "@/server/openrouter";

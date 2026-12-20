@@ -2,7 +2,7 @@
  * Helpers partagés des routes /api/ai/mission : sérialisation des plans,
  * chargement d'historique propre (marqueurs de plan retirés pour le modèle).
  */
-import { supabaseAdmin } from "@/integrations/supabase/client.server";
+import { sqlDb as supabaseAdmin } from "@/integrations/neon/query-adapter";
 import type { AiMessage } from "@/server/provider";
 import type { ActionPlanView, PlanStatus, PlanStep } from "@/lib/types";
 

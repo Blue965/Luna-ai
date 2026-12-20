@@ -1,4 +1,4 @@
-import { supabaseAdmin } from "@/integrations/supabase/client.server";
+import { sqlDb as supabaseAdmin } from "@/integrations/neon/query-adapter";
 import { buildRbxlx, gameExportSpecSchema, gameFileName, type GameExportSpec } from "@/lib/game-export";
 import type { GameExportView } from "@/lib/types";
 

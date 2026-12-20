@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ insert: vi.fn(), update: vi.fn(), eq: vi.fn(), fail: false }));
-vi.mock("@/integrations/supabase/client.server", () => ({ supabaseAdmin: {
+vi.mock("@/integrations/neon/query-adapter", () => ({ sqlDb: {
   from: () => ({
     insert: (value: unknown) => {
       mocks.insert(value);

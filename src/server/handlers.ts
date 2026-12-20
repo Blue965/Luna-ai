@@ -4,7 +4,7 @@
  */
 import { z } from "zod";
 import { clerkClient } from "@clerk/tanstack-react-start/server";
-import { supabaseAdmin } from "@/integrations/supabase/client.server";
+import { sqlDb as supabaseAdmin } from "@/integrations/neon/query-adapter";
 import { jsonError, readJsonBody, requireUser, sanitizeUserContent } from "@/server/api-utils";
 import { loadUser, type LunaUser } from "@/server/auth";
 import {
@@ -465,7 +465,7 @@ export async function accountDelete(request: Request): Promise<Response> {
   const uid = auth.user.id;
   await supabaseAdmin.from("conversations").delete().eq("user_id", uid);
   await supabaseAdmin.from("studio_connections").delete().eq("user_id", uid);
-  await supabaseAdmin.auth.admin.deleteUser(uid);
+  await supabaseAdmin.from("profiles").delete().eq("id", uid);
   await clerkClient().users.deleteUser(auth.clerkUserId);
   return Response.json({ ok: true });
 }

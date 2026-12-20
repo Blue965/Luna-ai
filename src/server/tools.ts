@@ -8,7 +8,7 @@
  * Chaque exécution produit aussi une « activité » affichée dans le fil du chat
  * pour que l'utilisateur voie ce que Luna fait en temps réel.
  */
-import { supabaseAdmin } from "@/integrations/supabase/client.server";
+import { sqlDb as supabaseAdmin } from "@/integrations/neon/query-adapter";
 import {
   enqueueCommand,
   getActiveConnection,
