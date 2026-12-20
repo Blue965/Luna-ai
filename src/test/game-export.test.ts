@@ -7,7 +7,7 @@ const spec: GameExportSpec = {
   baseplate: true,
   spawn: true,
   scripts: [{ chemin: "ServerScriptService", nom: "Main", type: "Script", code: "if 1 < 2 then print(\"Luna & Studio\") end" }],
-  parts: [{ chemin: "Workspace/Zone", nom: "Tour", classe: "Part", position: [4, 10, -8], taille: [8, 20, 8], couleur: [120, 90, 180], forme: "Block", ancre: true }],
+  parts: [{ chemin: "Workspace/Zone", nom: "Tour", modele: "Chateau", classe: "Part", position: [4, 10, -8], taille: [8, 20, 8], rotation: [0, 45, 0], couleur: [120, 90, 180], forme: "Block", materiau: "SmoothPlastic", ancre: true, canCollide: true, transparence: 0, castShadow: true }],
 };
 
 describe("Export de jeu Roblox", () => {
@@ -16,6 +16,7 @@ describe("Export de jeu Roblox", () => {
     expect(output.startsWith('<?xml version="1.0" encoding="utf-8"?>')).toBe(true);
     expect(output).toContain('<Item class="ServerScriptService"');
     expect(output).toContain('<Item class="Folder"');
+    expect(output).toContain('<Item class="Model"');
     expect(output).toContain('<ProtectedString name="Source">if 1 &lt; 2 then print(&quot;Luna &amp; Studio&quot;) end</ProtectedString>');
     expect(output).toContain('<Color3 name="Color"><R>0.47059</R><G>0.35294</G><B>0.70588</B></Color3>');
     expect(output.match(/class="SpawnLocation"/g)).toHaveLength(1);

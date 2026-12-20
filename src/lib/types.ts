@@ -21,18 +21,7 @@ export type ViewId =
   | "historique"
   | "parametres";
 
-export type AiProviderId = "lovable" | "zai" | "openai" | "anthropic" | "openrouter" | "demo";
-
-/** Statut OpenRouter (BYOK) exposé au client — jamais la clé elle-même. */
-export interface UserOpenRouterStatus {
-  configured: boolean;
-  keyHint: string | null;
-  defaultModel: string | null;
-  verifiedAt: string | null;
-  isFreeTier: boolean | null;
-  usage: number | null;
-  limit: number | null;
-}
+export type AiProviderId = "lovable" | "zai" | "openai" | "anthropic" | "demo";
 
 /** Préférences d'interface stockées côté compte (JSON). */
 export const BUILTIN_MODELS = [
@@ -50,7 +39,7 @@ export interface UserPreferences {
   defaultFocus: ScriptFocus;
   detailLevel: "concis" | "detaille";
   reduceMotion: boolean;
-  /** Modèle Luna intégré (utilisé seul ou en secours d'OpenRouter). */
+  /** Modèle Luna intégré choisi pour les générations. */
   builtinModel?: BuiltinModelId;
 }
 
@@ -80,23 +69,12 @@ export interface UserProfile {
   avatarColor: string | null;
   createdAt: string;
   preferences: UserPreferences;
-  openrouter: UserOpenRouterStatus;
 }
 
 export interface AppPublicConfig {
   robloxOAuthConfigured: boolean;
-  /** Chiffrement BYOK opérationnel (APP_SECRET résolue côté serveur). */
-  byokCryptoConfigured: boolean;
   aiProvider: AiProviderId;
   version: string;
-}
-
-/** Modèle exposé par /api/openrouter/models. */
-export interface OpenRouterModelView {
-  id: string;
-  name: string;
-  contextLength: number | null;
-  free: boolean;
 }
 
 export interface ConversationSummary {

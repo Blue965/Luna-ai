@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { exactReplacement, executeLuauSchema, insertScriptsSchema, multiEditSchema, MUTATING_STUDIO_TOOLS, studioPathSchema } from "@/lib/studio-tool-validation";
+import { createObjectsSchema, exactReplacement, executeLuauSchema, insertScriptsSchema, multiEditSchema, MUTATING_STUDIO_TOOLS, studioPathSchema } from "@/lib/studio-tool-validation";
 
 describe("Studio extra commands", () => {
   it("requires plan authorization for insertion, multi-edit and Luau execution", () => {
-    for (const tool of ["studio_inserer_script", "studio_inserer_scripts", "studio_multi_edit", "studio_execute_luau"]) expect(MUTATING_STUDIO_TOOLS.has(tool)).toBe(true);
+    for (const tool of ["studio_inserer_script", "studio_inserer_scripts", "studio_multi_edit", "studio_execute_luau", "studio_creer_objets"]) expect(MUTATING_STUDIO_TOOLS.has(tool)).toBe(true);
     expect(MUTATING_STUDIO_TOOLS.has("studio_lire_script")).toBe(false);
   });
   it("accepts Studio service paths but not parent traversal", () => {
@@ -40,5 +40,16 @@ describe("Studio extra commands", () => {
     expect(executeLuauSchema.safeParse({ code: "return 2 + 2", description: "Calcul sans modification" }).success).toBe(true);
     expect(executeLuauSchema.safeParse({ code: "x".repeat(20001), description: "Trop long" }).success).toBe(false);
     expect(executeLuauSchema.safeParse({ code: "return 4" }).success).toBe(false);
+  });
+  it("accepts procedural 3D objects and VFX but rejects invalid paths", () => {
+    const objects = {
+      dossier: "Workspace/LunaBuild",
+      objets: [
+        { nom: "Tour", modele: "Chateau", classe: "Part", position: [0, 10, 0], taille: [8, 20, 8], rotation: [0, 45, 0], couleur: [120, 90, 180], forme: "Block", materiau: "SmoothPlastic", ancre: true },
+        { nom: "Impact", parent: "Workspace/LunaBuild/Chateau/Tour", classe: "ParticleEmitter", couleur: [160, 90, 255], rate: 45, lifetime: 0.8, speed: 10, spreadAngle: 30 },
+      ],
+    };
+    expect(createObjectsSchema.safeParse(objects).success).toBe(true);
+    expect(createObjectsSchema.safeParse({ ...objects, dossier: "HttpService/Secret" }).success).toBe(false);
   });
 });

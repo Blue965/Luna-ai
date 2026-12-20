@@ -17,7 +17,7 @@ import {
 } from "@/server/studio-bridge";
 import { attachGameIcons, formatCompactNumber, listUserPublicGames, resolveRobloxUser } from "@/server/roblox-games";
 import type { MissionActivity, PlanStep, PlanStepStatus } from "@/lib/types";
-import { executeLuauSchema, insertScriptsSchema, multiEditSchema, readScriptSchema, MUTATING_STUDIO_TOOLS } from "@/lib/studio-tool-validation";
+import { createObjectsSchema, executeLuauSchema, insertScriptsSchema, multiEditSchema, readScriptSchema, MUTATING_STUDIO_TOOLS } from "@/lib/studio-tool-validation";
 import { finishMissionActivity, startMissionActivity } from "@/server/mission-activities";
 import { gameExportSpecSchema } from "@/lib/game-export";
 import { createGameExport } from "@/server/game-exports";
@@ -59,6 +59,7 @@ function runningLabel(tool: string, args: Record<string, unknown>): string {
     studio_lire_script: "Lecture du script dans Studio…",
     studio_selection: "Lecture de la sélection Studio…",
     studio_multi_edit: "Multi-edit en cours dans Studio…",
+    studio_creer_objets: "Création groupée d’objets 3D dans Studio…",
     studio_execute_luau: "En attente de la confirmation dans Studio…",
     propose_plan: "Création du plan d’action…",
     maj_etape: "Mise à jour du plan…",
@@ -436,6 +437,7 @@ export async function executeMissionTool(
     case "studio_lire_script":
     case "studio_selection":
     case "studio_multi_edit":
+    case "studio_creer_objets":
     case "studio_execute_luau":
     case "studio_playtest":
     case "studio_logs":
@@ -453,14 +455,14 @@ export async function executeMissionTool(
           },
           isError: true,
         };
-      } else if (["studio_lire_script", "studio_selection", "studio_multi_edit", "studio_execute_luau"].includes(tool)) {
-        const schema = tool === "studio_multi_edit" ? multiEditSchema : tool === "studio_execute_luau" ? executeLuauSchema : readScriptSchema;
+      } else if (["studio_lire_script", "studio_selection", "studio_multi_edit", "studio_execute_luau", "studio_creer_objets"].includes(tool)) {
+        const schema = tool === "studio_multi_edit" ? multiEditSchema : tool === "studio_execute_luau" ? executeLuauSchema : tool === "studio_creer_objets" ? createObjectsSchema : readScriptSchema;
         const parsed = tool === "studio_selection" ? { success: true as const, data: {} } : schema.safeParse(args);
         if (!parsed.success) {
           outcome = { ok: false, isError: true, label: "Commande Studio invalide", detail: parsed.error.issues[0]?.message ?? "Arguments invalides.", data: { succes: false, erreur: "Arguments invalides : utilise les chemins exacts et le format documenté." } };
         } else {
-          const command = tool === "studio_multi_edit" ? "multi_edit" : tool === "studio_execute_luau" ? "execute_luau" : tool === "studio_selection" ? "get_selection" : "read_script";
-          const label = tool === "studio_multi_edit" ? "Multi-edit Studio" : tool === "studio_execute_luau" ? "Exécution Luau confirmée dans Studio" : tool === "studio_selection" ? "Sélection Studio" : "Lecture du script Studio";
+          const command = tool === "studio_multi_edit" ? "multi_edit" : tool === "studio_execute_luau" ? "execute_luau" : tool === "studio_creer_objets" ? "create_objects" : tool === "studio_selection" ? "get_selection" : "read_script";
+          const label = tool === "studio_multi_edit" ? "Multi-edit Studio" : tool === "studio_execute_luau" ? "Exécution Luau confirmée dans Studio" : tool === "studio_creer_objets" ? "Création d’objets 3D" : tool === "studio_selection" ? "Sélection Studio" : "Lecture du script Studio";
           const result = await enqueueCommand(connection.id, command, parsed.data, tool === "studio_execute_luau" ? 90_000 : 25_000);
           outcome = result.ok
             ? { ok: true, label, data: result.result, detail: "Commande confirmée par le plugin." }

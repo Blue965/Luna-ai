@@ -25,7 +25,7 @@ import { executeMissionTool } from "@/server/tools";
 
 describe("Studio mutation authorization", () => {
   beforeEach(() => { mocks.accepted = false; mocks.filters = []; mocks.enqueue.mockReset(); });
-  it.each(["studio_inserer_script", "studio_inserer_scripts", "studio_multi_edit", "studio_execute_luau", "creer_fichier_jeu"])("blocks %s without an owned accepted plan", async (tool) => {
+  it.each(["studio_inserer_script", "studio_inserer_scripts", "studio_multi_edit", "studio_execute_luau", "studio_creer_objets", "creer_fichier_jeu"])("blocks %s without an owned accepted plan", async (tool) => {
     const result = await executeMissionTool(tool, {}, { userId: "owner", conversationId: "chat" });
     expect(result.outcome.ok).toBe(false);
     expect(mocks.enqueue).not.toHaveBeenCalled();
@@ -47,5 +47,13 @@ describe("Studio mutation authorization", () => {
     const result = await executeMissionTool("studio_execute_luau", { code: "return 4", description: "Calcul sans modification" }, { userId: "owner", conversationId: "chat" });
     expect(mocks.enqueue).toHaveBeenCalledWith("connection", "execute_luau", { code: "return 4", description: "Calcul sans modification" }, 90_000);
     expect(result.outcome.ok).toBe(false);
+  });
+  it("queues a bounded procedural 3D object batch after plan acceptance", async () => {
+    mocks.accepted = true;
+    mocks.enqueue.mockResolvedValue({ ok: true, result: { succes: true, crees: 1, chemins: ["Workspace/LunaBuild/Tour"] } });
+    const objets = { dossier: "Workspace/LunaBuild", objets: [{ nom: "Tour", classe: "Part", position: [0, 10, 0], taille: [8, 20, 8], couleur: [120, 90, 180] }] };
+    const result = await executeMissionTool("studio_creer_objets", objets, { userId: "owner", conversationId: "chat" });
+    expect(mocks.enqueue).toHaveBeenCalledWith("connection", "create_objects", expect.objectContaining({ dossier: "Workspace/LunaBuild" }), 25_000);
+    expect(result.outcome.ok).toBe(true);
   });
 });

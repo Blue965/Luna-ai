@@ -9,15 +9,12 @@ import { jsonError, readJsonBody, requireUser, sanitizeUserContent } from "@/ser
 import { loadUser, type LunaUser } from "@/server/auth";
 import {
   debugSchema, gameplaySchema, generateSchema, missionPlanActionSchema, missionSchema,
-  openrouterKeySchema, openrouterModelSchema, preferencesSchema, profileUpdateSchema,
+  preferencesSchema, profileUpdateSchema,
   studioConnectionActionSchema, firstIssueMessage,
 } from "@/lib/validation";
 import { AI_RATE_LIMIT, rateLimit } from "@/server/rate-limit";
 import { getSystemPrompt } from "@/server/prompts";
-import { AiGatewayError, callLuna, extractJsonObject, OpenRouterError, type AiMessage } from "@/server/provider";
-import { fetchOpenRouterModels, resolveUserOpenRouter, validateOpenRouterKey } from "@/server/openrouter";
-import { demoDiagnose, demoGameplayReply, demoGenerate } from "@/server/demo";
-import { encryptSecret, isCryptoConfigured, keyHint } from "@/server/crypto";
+import { AiGatewayError, callLuna, extractJsonObject, type AiMessage } from "@/server/provider";
 import { runMissionTurn, appendNewPlanMarkers } from "@/server/mission-agent";
 import { cleanHistory, conversationPlans } from "@/server/mission-serialize";
 import { listMissionActivities } from "@/server/mission-activities";
@@ -31,7 +28,7 @@ import { parsePreferences } from "@/server/preferences";
 import type {
   AppPublicConfig, AssistantType, ConversationDetail, ConversationSummary, DiagnosisResult,
   GameplayReply, GenerationResult, MissionChatResponse, MissionHistory, ScriptLevel,
-  StudioConnectionStatus, UserOpenRouterStatus, UserProfile, UserStats,
+  StudioConnectionStatus, UserProfile, UserStats,
 } from "@/lib/types";
 
 const ASSISTANTS: AssistantType[] = ["mission", "atelier", "clinique", "gameplay"];
@@ -39,7 +36,6 @@ const asAssistant = (v: string): AssistantType => (ASSISTANTS.includes(v as Assi
 const now = () => new Date().toISOString();
 
 function aiError(error: unknown): Response {
-  if (error instanceof OpenRouterError) return Response.json({ error: error.message, code: "OPENROUTER_ERROR" }, { status: 502 });
   if (error instanceof AiGatewayError) return Response.json({ error: error.message, code: "AI_ERROR" }, { status: error.status === 429 || error.status === 402 ? error.status : 502 });
   console.error("[Luna AI]", error);
   return Response.json({ error: "Erreur inattendue du serveur.", code: "SERVER_ERROR" }, { status: 500 });
@@ -84,7 +80,7 @@ const asStr = (v: unknown, fb: string) => (typeof v === "string" && v.trim() ? v
 
 /* ------------------------------ Config ------------------------------ */
 export async function config(): Promise<Response> {
-  const cfg: AppPublicConfig = { robloxOAuthConfigured: false, byokCryptoConfigured: isCryptoConfigured(), aiProvider: "lovable", version: "1.1.0" };
+  const cfg: AppPublicConfig = { robloxOAuthConfigured: false, aiProvider: "lovable", version: "1.2.0" };
   return Response.json(cfg);
 }
 
@@ -103,7 +99,7 @@ export async function generate(request: Request): Promise<Response> {
   const userContent = `<demande_utilisateur>\nDescription : ${description}\nType de script : ${input.scriptType}\nNiveau : ${LEVEL_LABEL[input.level]}\nPriorité : ${input.focus}\n</demande_utilisateur>\n\nRéponds uniquement avec l'objet JSON demandé dans tes instructions.`;
   let ai;
   try {
-    ai = await callLuna(getSystemPrompt("atelier", userContent), [{ role: "user", content: userContent }], () => JSON.stringify(demoGenerate(description, input.scriptType, input.level)), (await resolveUserOpenRouter(user.id)) ?? undefined);
+    ai = await callLuna(getSystemPrompt("atelier", userContent), [{ role: "user", content: userContent }], parsePreferences(JSON.stringify(user.preferences ?? {})).builtinModel);
   } catch (e) { return aiError(e); }
   const json = extractJsonObject<Record<string, unknown>>(ai.content);
   const script = typeof json?.script === "string" && json.script.trim() ? json.script : null;
@@ -138,7 +134,7 @@ export async function debug(request: Request): Promise<Response> {
   const userContent = `<cas_a_analyser>\nMessage d'erreur (Output Roblox Studio) :\n${errorMessage}\n\nCode source :\n\`\`\`lua\n${code}\n\`\`\`\n${context ? `\nContexte supplémentaire : ${context}\n` : ""}</cas_a_analyser>\n\nRéponds uniquement avec l'objet JSON demandé dans tes instructions.`;
   let ai;
   try {
-    ai = await callLuna(getSystemPrompt("clinique", userContent), [{ role: "user", content: userContent }], () => JSON.stringify(demoDiagnose(code, errorMessage)), (await resolveUserOpenRouter(user.id)) ?? undefined);
+    ai = await callLuna(getSystemPrompt("clinique", userContent), [{ role: "user", content: userContent }], parsePreferences(JSON.stringify(user.preferences ?? {})).builtinModel);
   } catch (e) { return aiError(e); }
   const json = extractJsonObject<Record<string, unknown>>(ai.content);
   const codeCorrige = typeof json?.codeCorrige === "string" && json.codeCorrige.trim() ? json.codeCorrige : null;
@@ -178,7 +174,7 @@ export async function gameplay(request: Request): Promise<Response> {
   }
   let ai;
   try {
-    ai = await callLuna(getSystemPrompt("gameplay", message), [...history, { role: "user", content: message }], () => demoGameplayReply(message), (await resolveUserOpenRouter(user.id)) ?? undefined);
+    ai = await callLuna(getSystemPrompt("gameplay", message), [...history, { role: "user", content: message }], parsePreferences(JSON.stringify(user.preferences ?? {})).builtinModel);
   } catch (e) { return aiError(e); }
   const pair = [{ role: "user", content: message }, { role: "assistant", content: ai.content }];
   if (!conversationId) {
@@ -264,7 +260,7 @@ export async function missionPost(request: Request): Promise<Response> {
   const turnStart = new Date();
   let turn;
   try {
-    turn = await runMissionTurn({ userId: user.id, conversationId, history, userMessage: message, thinkingMode: input.thinkingMode, openrouter: (await resolveUserOpenRouter(user.id)) ?? undefined });
+    turn = await runMissionTurn({ userId: user.id, conversationId, history, userMessage: message, thinkingMode: input.thinkingMode, builtinModel: parsePreferences(JSON.stringify(user.preferences ?? {})).builtinModel });
   } catch (e) { return aiError(e); }
   return finishTurn(conversationId, turnStart, turn, false);
 }
@@ -292,7 +288,7 @@ export async function missionPlan(request: Request): Promise<Response> {
   const turnStart = new Date();
   let turn;
   try {
-    turn = await runMissionTurn({ userId: user.id, conversationId, history, userMessage: modelMessage, thinkingMode, acceptedPlan: accepted, openrouter: (await resolveUserOpenRouter(user.id)) ?? undefined });
+    turn = await runMissionTurn({ userId: user.id, conversationId, history, userMessage: modelMessage, thinkingMode, acceptedPlan: accepted, builtinModel: parsePreferences(JSON.stringify(user.preferences ?? {})).builtinModel });
   } catch (e) {
     // L'exécution a échoué : le plan ne doit pas rester bloqué « en cours ».
     if (accepted) await supabaseAdmin.from("action_plans").update({ status: "cancelled", updated_at: now() }).eq("id", plan.id).eq("status", "accepted");
@@ -414,15 +410,11 @@ export async function stats(request: Request): Promise<Response> {
 }
 
 /* ------------------------------ Profil ------------------------------ */
-function openrouterStatus(u: LunaUser): UserOpenRouterStatus {
-  return { configured: Boolean(u.openrouterKeyEnc), keyHint: u.openrouterKeyHint, defaultModel: u.openrouterModel, verifiedAt: u.openrouterVerifiedAt, isFreeTier: null, usage: null, limit: null };
-}
-
 function toProfile(u: LunaUser): UserProfile {
   return {
     id: u.id, username: u.username, displayName: u.displayName, avatarUrl: u.avatarUrl, isDemo: false, robloxUserId: null,
     email: u.email, authProvider: "email", bio: u.bio, avatarColor: u.avatarColor, createdAt: u.createdAt,
-    preferences: parsePreferences(JSON.stringify(u.preferences ?? {})), openrouter: openrouterStatus(u),
+    preferences: parsePreferences(JSON.stringify(u.preferences ?? {})),
   };
 }
 
@@ -468,71 +460,6 @@ export async function accountDelete(request: Request): Promise<Response> {
   await supabaseAdmin.from("profiles").delete().eq("id", uid);
   await clerkClient().users.deleteUser(auth.clerkUserId);
   return Response.json({ ok: true });
-}
-
-/* ------------------------------ OpenRouter -------------------------- */
-async function orStatus(userId: string) {
-  const u = await loadUser(userId);
-  return u ? openrouterStatus(u) : openrouterStatus({ openrouterKeyEnc: null, openrouterKeyHint: null, openrouterModel: null, openrouterVerifiedAt: null } as LunaUser);
-}
-
-export async function openrouterGet(request: Request): Promise<Response> {
-  const auth = await requireUser(request);
-  if ("response" in auth) return auth.response;
-  return Response.json(await orStatus(auth.user.id));
-}
-
-export async function openrouterPost(request: Request): Promise<Response> {
-  const auth = await requireUser(request);
-  if ("response" in auth) return auth.response;
-  const user = auth.user;
-  const limit = rateLimit(`openrouter-key:${user.id}`, 5, 60 * 1000);
-  if (!limit.ok) return jsonError(429, `Trop de tentatives. Réessaie dans ${limit.retryAfterSeconds} secondes.`, "RATE_LIMITED");
-  const parsed = await readJsonBody(request, openrouterKeySchema);
-  if ("response" in parsed) return parsed.response;
-  const apiKey = parsed.data.apiKey;
-  let info;
-  try { info = await validateOpenRouterKey(apiKey); }
-  catch (e) { return jsonError(400, e instanceof Error ? e.message : "Validation impossible.", "OPENROUTER_KEY_INVALID"); }
-  const encrypted = encryptSecret(apiKey);
-  if (!encrypted) return jsonError(500, "Chiffrement indisponible côté serveur. Clé non enregistrée.", "CRYPTO_ERROR");
-  const update: Record<string, unknown> = { openrouter_key_enc: encrypted, openrouter_key_hint: keyHint(apiKey), openrouter_verified_at: now() };
-  if (!user.openrouterModel) {
-    try { const first = (await fetchOpenRouterModels()).find((m) => m.free)?.id; if (first) update.openrouter_model = first; } catch { /* résolu à l'appel */ }
-  }
-  await supabaseAdmin.from("profiles").update(update as never).eq("id", user.id);
-  return Response.json({ ok: true, status: await orStatus(user.id), keyInfo: info });
-}
-
-export async function openrouterPatch(request: Request): Promise<Response> {
-  const auth = await requireUser(request);
-  if ("response" in auth) return auth.response;
-  if (!auth.user.openrouterKeyEnc) return jsonError(400, "Ajoute d'abord ta clé OpenRouter avant de choisir un modèle.", "NO_KEY");
-  const parsed = await readJsonBody(request, openrouterModelSchema);
-  if ("response" in parsed) return parsed.response;
-  const model = parsed.data.model;
-  let exists = false;
-  try { exists = (await fetchOpenRouterModels()).some((m) => m.id === model); }
-  catch { return jsonError(502, "Impossible de vérifier le modèle : OpenRouter est injoignable.", "OPENROUTER_UNREACHABLE"); }
-  if (!exists) return jsonError(400, `Le modèle « ${model} » n'existe pas (ou plus) sur OpenRouter.`, "MODEL_NOT_FOUND");
-  await supabaseAdmin.from("profiles").update({ openrouter_model: model }).eq("id", auth.user.id);
-  return Response.json({ ok: true, status: await orStatus(auth.user.id) });
-}
-
-export async function openrouterDelete(request: Request): Promise<Response> {
-  const auth = await requireUser(request);
-  if ("response" in auth) return auth.response;
-  await supabaseAdmin.from("profiles").update({ openrouter_key_enc: null, openrouter_key_hint: null, openrouter_model: null, openrouter_verified_at: null }).eq("id", auth.user.id);
-  return Response.json({ ok: true, status: await orStatus(auth.user.id) });
-}
-
-export async function openrouterModels(request: Request): Promise<Response> {
-  const auth = await requireUser(request);
-  if ("response" in auth) return auth.response;
-  try {
-    const view = (await fetchOpenRouterModels()).map((m) => ({ id: m.id, name: m.name, contextLength: m.contextLength, free: m.free }));
-    return Response.json({ models: view, total: view.length, freeCount: view.filter((m) => m.free).length });
-  } catch (e) { return jsonError(502, e instanceof Error ? e.message : "Erreur inconnue.", "OPENROUTER_UNREACHABLE"); }
 }
 
 /* ------------------------------ Studio (site) ----------------------- */

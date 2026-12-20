@@ -20,6 +20,48 @@ export const executeLuauSchema = z.object({
   description: z.string().trim().min(3).max(200),
 }).strict();
 
+const vectorSchema = z.tuple([
+  z.number().finite().min(-10000).max(10000),
+  z.number().finite().min(-10000).max(10000),
+  z.number().finite().min(-10000).max(10000),
+]);
+const colorSchema = z.tuple([
+  z.number().int().min(0).max(255),
+  z.number().int().min(0).max(255),
+  z.number().int().min(0).max(255),
+]);
+
+export const createObjectsSchema = z.object({
+  dossier: studioPathSchema.default("Workspace/LunaBuild"),
+  objets: z.array(z.object({
+    nom: z.string().trim().min(1).max(80).refine((name) => !/[/\\\x00-\x1f]/.test(name) && name !== "." && name !== "..", "Nom d'objet invalide."),
+    modele: z.string().trim().min(1).max(80).optional(),
+    parent: studioPathSchema.optional(),
+    classe: z.enum(["Part", "WedgePart", "CornerWedgePart", "TrussPart", "ParticleEmitter", "PointLight", "Sound"]),
+    position: vectorSchema.optional(),
+    taille: vectorSchema.optional(),
+    rotation: vectorSchema.optional(),
+    couleur: colorSchema.optional(),
+    forme: z.enum(["Block", "Ball", "Cylinder"]).optional(),
+    materiau: z.enum(["Plastic", "SmoothPlastic", "Wood", "WoodPlanks", "Slate", "Concrete", "Metal", "DiamondPlate", "Foil", "CorrodedMetal", "Grass", "Sand", "Fabric", "Marble", "Granite", "Brick", "Pebble", "Cobblestone", "Rock", "Basalt", "CrackedLava", "Glacier", "Limestone", "Pavement", "Salt", "Snow", "Mud", "Ground", "Asphalt", "LeafyGrass"]).optional(),
+    ancre: z.boolean().optional(),
+    canCollide: z.boolean().optional(),
+    transparence: z.number().finite().min(0).max(1).optional(),
+    soundId: z.string().trim().max(200).optional(),
+    volume: z.number().finite().min(0).max(10).optional(),
+    playbackSpeed: z.number().finite().min(0.25).max(4).optional(),
+    rate: z.number().finite().min(0).max(1000).optional(),
+    lifetime: z.number().finite().min(0.05).max(30).optional(),
+    speed: z.number().finite().min(0).max(500).optional(),
+    spreadAngle: z.number().finite().min(0).max(180).optional(),
+    brightness: z.number().finite().min(0).max(10).optional(),
+    range: z.number().finite().min(0).max(1000).optional(),
+  }).strict()).min(1).max(200),
+}).strict().refine(
+  ({ objets }) => new Set(objets.map((objet) => `${objet.modele ?? ""}/${objet.nom}`)).size === objets.length,
+  "Chaque objet doit avoir un nom unique dans son modèle.",
+);
+
 export const insertScriptItemSchema = z.object({
   chemin: studioPathSchema,
   nom: z.string().trim().min(1).max(80).refine((name) => !/[/\\\x00-\x1f]/.test(name) && name !== "." && name !== "..", "Nom de script invalide."),
@@ -37,7 +79,7 @@ export const insertScriptsSchema = z.object({
   "Le lot ne peut pas dépasser 400 000 caractères de code.",
 );
 
-export const MUTATING_STUDIO_TOOLS = new Set(["studio_inserer_script", "studio_inserer_scripts", "studio_multi_edit", "studio_execute_luau"]);
+export const MUTATING_STUDIO_TOOLS = new Set(["studio_inserer_script", "studio_inserer_scripts", "studio_multi_edit", "studio_execute_luau", "studio_creer_objets"]);
 
 /** Exact matches only: an outdated/ambiguous source must never be overwritten. */
 export function exactReplacement(source: string, oldText: string, newText: string): string | null {

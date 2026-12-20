@@ -21,13 +21,19 @@ export const gameExportSpecSchema = z.object({
   parts: z.array(z.object({
     chemin: studioPathSchema.default("Workspace"),
     nom: z.string().trim().min(1).max(80),
-    classe: z.enum(["Part", "SpawnLocation"]).default("Part"),
+    modele: z.string().trim().min(1).max(80).optional(),
+    classe: z.enum(["Part", "SpawnLocation", "WedgePart", "CornerWedgePart"]).default("Part"),
     position: vectorSchema,
     taille: sizeSchema,
+    rotation: vectorSchema.default([0, 0, 0]),
     couleur: z.tuple([z.number().int().min(0).max(255), z.number().int().min(0).max(255), z.number().int().min(0).max(255)]),
     forme: z.enum(["Block", "Ball", "Cylinder"]).default("Block"),
+    materiau: z.enum(["Plastic", "SmoothPlastic", "Wood", "WoodPlanks", "Slate", "Concrete", "Metal", "DiamondPlate", "Foil", "CorrodedMetal", "Grass", "Sand", "Fabric", "Marble", "Granite", "Brick", "Pebble", "Cobblestone", "Rock", "Basalt", "CrackedLava", "Glacier", "Limestone", "Pavement", "Salt", "Snow", "Mud", "Ground", "Asphalt", "LeafyGrass"]).default("Plastic"),
     ancre: z.boolean().default(true),
-  }).strict()).max(120).default([]),
+    canCollide: z.boolean().default(true),
+    transparence: z.number().finite().min(0).max(1).default(0),
+    castShadow: z.boolean().default(true),
+  }).strict()).max(300).default([]),
 }).strict().refine(
   ({ scripts }) => new Set(scripts.map((script) => `${script.chemin}/${script.nom}`)).size === scripts.length,
   "Chaque script doit avoir un chemin complet différent.",
@@ -35,7 +41,7 @@ export const gameExportSpecSchema = z.object({
   ({ scripts }) => scripts.reduce((total, script) => total + script.code.length, 0) <= 600000,
   "Le jeu ne peut pas dépasser 600 000 caractères de code.",
 ).refine(
-  ({ parts }) => new Set(parts.map((part) => `${part.chemin}/${part.nom}`)).size === parts.length,
+  ({ parts }) => new Set(parts.map((part) => `${part.chemin}/${part.modele ?? ""}/${part.nom}`)).size === parts.length,
   "Chaque partie doit avoir un chemin complet différent.",
 );
 
@@ -62,13 +68,34 @@ function partProperties(part: GameExportSpec["parts"][number]): string[] {
   const [x, y, z] = part.position;
   const [sx, sy, sz] = part.taille;
   const [r, g, b] = part.couleur;
+  const [rx, ry, rz] = part.rotation;
+  const rad = Math.PI / 180;
+  const ax = rx * rad;
+  const ay = ry * rad;
+  const az = rz * rad;
+  const cx = Math.cos(ax), sinx = Math.sin(ax);
+  const cy = Math.cos(ay), siny = Math.sin(ay);
+  const cz = Math.cos(az), sinz = Math.sin(az);
+  const r00 = cy * cz;
+  const r01 = -cy * sinz;
+  const r02 = siny;
+  const r10 = sinx * siny * cz + cx * sinz;
+  const r11 = -sinx * siny * sinz + cx * cz;
+  const r12 = -sinx * cy;
+  const r20 = -cx * siny * cz + sinx * sinz;
+  const r21 = cx * siny * sinz + sinx * cz;
+  const r22 = cx * cy;
   const shape = { Ball: 0, Block: 1, Cylinder: 2 }[part.forme];
+  const material = { Plastic: 256, SmoothPlastic: 272, Wood: 512, WoodPlanks: 528, Slate: 800, Concrete: 816, Metal: 1088, DiamondPlate: 1104, Foil: 1120, CorrodedMetal: 1136, Grass: 1280, Sand: 1296, Fabric: 1312, Marble: 1328, Granite: 1344, Brick: 1360, Pebble: 1376, Cobblestone: 1392, Rock: 1408, Basalt: 1424, CrackedLava: 1440, Glacier: 1456, Limestone: 1472, Pavement: 1488, Salt: 1504, Snow: 1520, Mud: 1536, Ground: 1552, Asphalt: 1568, LeafyGrass: 1584 }[part.materiau];
   return [
     `<bool name="Anchored">${part.ancre}</bool>`,
-    `<bool name="CanCollide">true</bool>`,
+    `<bool name="CanCollide">${part.canCollide}</bool>`,
+    `<bool name="CastShadow">${part.castShadow}</bool>`,
     `<Color3 name="Color"><R>${number(r / 255)}</R><G>${number(g / 255)}</G><B>${number(b / 255)}</B></Color3>`,
-    `<CoordinateFrame name="CFrame"><X>${number(x)}</X><Y>${number(y)}</Y><Z>${number(z)}</Z><R00>1</R00><R01>0</R01><R02>0</R02><R10>0</R10><R11>1</R11><R12>0</R12><R20>0</R20><R21>0</R21><R22>1</R22></CoordinateFrame>`,
-    `<token name="Shape">${shape}</token>`,
+    `<CoordinateFrame name="CFrame"><X>${number(x)}</X><Y>${number(y)}</Y><Z>${number(z)}</Z><R00>${number(r00)}</R00><R01>${number(r01)}</R01><R02>${number(r02)}</R02><R10>${number(r10)}</R10><R11>${number(r11)}</R11><R12>${number(r12)}</R12><R20>${number(r20)}</R20><R21>${number(r21)}</R21><R22>${number(r22)}</R22></CoordinateFrame>`,
+    `<token name="Material">${material}</token>`,
+    `<float name="Transparency">${number(part.transparence)}</float>`,
+    ...(part.classe === "Part" ? [`<token name="Shape">${shape}</token>`] : []),
     `<Vector3 name="size"><X>${number(sx)}</X><Y>${number(sy)}</Y><Z>${number(sz)}</Z></Vector3>`,
   ];
 }
@@ -106,17 +133,19 @@ export function buildRbxlx(specInput: GameExportSpec): string {
   if (spec.baseplate) {
     nodeAtPath(root, "Workspace").children.push({
       className: "Part", name: "Baseplate", children: [],
-      properties: partProperties({ chemin: "Workspace", nom: "Baseplate", classe: "Part", position: [0, -4, 0], taille: [512, 8, 512], couleur: [91, 110, 92], forme: "Block", ancre: true }),
+      properties: partProperties({ chemin: "Workspace", nom: "Baseplate", classe: "Part", position: [0, -4, 0], taille: [512, 8, 512], rotation: [0, 0, 0], couleur: [91, 110, 92], forme: "Block", materiau: "Plastic", ancre: true, canCollide: true, transparence: 0, castShadow: true }),
     });
   }
   if (spec.spawn) {
     nodeAtPath(root, "Workspace").children.push({
       className: "SpawnLocation", name: "SpawnLocation", children: [],
-      properties: [...partProperties({ chemin: "Workspace", nom: "SpawnLocation", classe: "SpawnLocation", position: [0, 0.5, 0], taille: [12, 1, 12], couleur: [160, 120, 220], forme: "Block", ancre: true }), `<bool name="Neutral">true</bool>`, `<int name="Duration">0</int>`],
+      properties: [...partProperties({ chemin: "Workspace", nom: "SpawnLocation", classe: "SpawnLocation", position: [0, 0.5, 0], taille: [12, 1, 12], rotation: [0, 0, 0], couleur: [160, 120, 220], forme: "Block", materiau: "Plastic", ancre: true, canCollide: true, transparence: 0, castShadow: true }), `<bool name="Neutral">true</bool>`, `<int name="Duration">0</int>`],
     });
   }
   for (const part of spec.parts) {
-    nodeAtPath(root, part.chemin).children.push({ className: part.classe, name: part.nom, properties: partProperties(part), children: [] });
+    const parent = nodeAtPath(root, part.chemin);
+    const target = part.modele ? findOrCreate(parent, "Model", part.modele) : parent;
+    target.children.push({ className: part.classe, name: part.nom, properties: partProperties(part), children: [] });
   }
   for (const script of spec.scripts) {
     nodeAtPath(root, script.chemin).children.push({

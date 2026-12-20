@@ -14,10 +14,6 @@ export interface LunaUser {
   bio: string | null;
   avatarColor: string | null;
   preferences: unknown;
-  openrouterKeyEnc: string | null;
-  openrouterKeyHint: string | null;
-  openrouterModel: string | null;
-  openrouterVerifiedAt: string | null;
   createdAt: string;
 }
 
@@ -35,10 +31,6 @@ type ProfileRow = {
   bio: string | null;
   avatar_color: string | null;
   preferences: unknown;
-  openrouter_key_enc: string | null;
-  openrouter_key_hint: string | null;
-  openrouter_model: string | null;
-  openrouter_verified_at: string | Date | null;
   created_at: string | Date;
 };
 
@@ -56,10 +48,6 @@ export function rowToUser(row: ProfileRow): LunaUser {
     bio: row.bio,
     avatarColor: row.avatar_color,
     preferences: row.preferences,
-    openrouterKeyEnc: row.openrouter_key_enc,
-    openrouterKeyHint: row.openrouter_key_hint,
-    openrouterModel: row.openrouter_model,
-    openrouterVerifiedAt: row.openrouter_verified_at ? toIso(row.openrouter_verified_at) : null,
     createdAt: toIso(row.created_at),
   };
 }

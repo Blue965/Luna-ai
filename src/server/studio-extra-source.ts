@@ -193,6 +193,101 @@ local function insertScripts(p)
         return { succes=true, inseres=#targets, chemins=paths, message="Insertion groupee terminee ; Ctrl+Z pour annuler le lot." }
 end
 
+local function ensureFolderPath(path)
+        local segments = string.split(path, "/")
+        local allowed = { Workspace=true, ReplicatedStorage=true, ServerScriptService=true, ServerStorage=true, StarterGui=true, StarterPack=true, StarterPlayer=true, Lighting=true, SoundService=true }
+        if not allowed[segments[1]] then return nil end
+        local target = game:FindFirstChild(segments[1])
+        for i = 2, #segments do
+                if segments[i] == "" or segments[i] == "." or segments[i] == ".." then return nil end
+                local child = target and target:FindFirstChild(segments[i])
+                if not child then
+                        child = Instance.new("Folder")
+                        child.Name = segments[i]
+                        child.Parent = target
+                end
+                target = child
+        end
+        return target
+end
+
+local function createObjects(p)
+        if RunService:IsRunning() then return { succes=false, erreur="Arrete le playtest avant la creation d'objets." } end
+        if type(p.objets) ~= "table" or #p.objets < 1 or #p.objets > 200 then return { succes=false, erreur="Lot d'objets invalide." } end
+        local dossier = type(p.dossier) == "string" and p.dossier or "Workspace/LunaBuild"
+        local history = game:GetService("ChangeHistoryService")
+        local recording = history:TryBeginRecording("Luna AI : creation d'objets")
+        if not recording then return { succes=false, erreur="Undo indisponible : rien cree." } end
+        local created, rollbackErrors = {}, {}
+        local ok, err = pcall(function()
+                local root = ensureFolderPath(dossier)
+                if not root then error("Dossier Luna invalide.") end
+                local models = {}
+                for _, spec in ipairs(p.objets) do
+                        local parent = spec.parent and resolvePath(spec.parent) or root
+                        if spec.modele and spec.modele ~= "" then
+                                local model = models[spec.modele] or parent:FindFirstChild(spec.modele)
+                                if not model then
+                                        model = Instance.new("Model")
+                                        model.Name = spec.modele
+                                        model.Parent = parent
+                                        table.insert(created, model)
+                                end
+                                models[spec.modele] = model
+                                parent = model
+                        end
+                        local object = Instance.new(spec.classe)
+                        object.Name = spec.nom
+                        local position = spec.position or {0, 0, 0}
+                        local rotation = spec.rotation or {0, 0, 0}
+                        local color = spec.couleur or {180, 180, 180}
+                        local rad = math.pi / 180
+                        if object:IsA("BasePart") then
+                                local size = spec.taille or {4, 4, 4}
+                                object.Size = Vector3.new(size[1], size[2], size[3])
+                                object.CFrame = CFrame.new(position[1], position[2], position[3]) * CFrame.fromEulerAnglesXYZ(rotation[1] * rad, rotation[2] * rad, rotation[3] * rad)
+                                object.Color = Color3.fromRGB(color[1], color[2], color[3])
+                                object.Anchored = spec.ancre ~= false
+                                object.CanCollide = spec.canCollide ~= false
+                                object.Transparency = spec.transparence or 0
+                                object.Material = Enum.Material[spec.materiau or "Plastic"]
+                                if object:IsA("Part") then
+                                        local shape = spec.forme or "Block"
+                                        object.Shape = shape == "Ball" and Enum.PartType.Ball or shape == "Cylinder" and Enum.PartType.Cylinder or Enum.PartType.Block
+                                end
+                        elseif object:IsA("ParticleEmitter") then
+                                object.Rate = spec.rate or 25
+                                object.Lifetime = NumberRange.new(spec.lifetime or 0.8)
+                                object.Speed = NumberRange.new(spec.speed or 8)
+                                object.SpreadAngle = Vector2.new(spec.spreadAngle or 25, spec.spreadAngle or 25)
+                                object.Color = ColorSequence.new(Color3.fromRGB(color[1], color[2], color[3]))
+                                object.LightEmission = 0.35
+                        elseif object:IsA("PointLight") then
+                                object.Brightness = spec.brightness or 2
+                                object.Range = spec.range or 16
+                                object.Color = Color3.fromRGB(color[1], color[2], color[3])
+                        elseif object:IsA("Sound") then
+                                object.SoundId = spec.soundId or ""
+                                object.Volume = spec.volume or 0.5
+                                object.PlaybackSpeed = spec.playbackSpeed or 1
+                                object.Looped = false
+                        end
+                        object.Parent = parent
+                        table.insert(created, object)
+                end
+        end)
+        if not ok then
+                for _, object in ipairs(created) do pcall(function() object:Destroy() end) end
+                local cancelOk, cancelErr = pcall(function() history:FinishRecording(recording, Enum.FinishRecordingOperation.Cancel) end)
+                if not cancelOk then table.insert(rollbackErrors, tostring(cancelErr)) end
+                return { succes=false, erreur=tostring(err), retourArriere=#rollbackErrors == 0, erreursRetour=rollbackErrors }
+        end
+        history:FinishRecording(recording, Enum.FinishRecordingOperation.Commit)
+        local paths = {}
+        for _, object in ipairs(created) do table.insert(paths, object:GetFullName():gsub("%.", "/")) end
+        return { succes=true, crees=#created, chemins=paths, message="Objets crees en un lot ; Ctrl+Z pour annuler." }
+end
+
 local function executeLuau(p, commandId)
         if RunService:IsRunning() then return { succes=false, erreur="Arrete le test : cette commande s'execute dans l'editeur." } end
         if type(p.code) ~= "string" or #p.code < 1 or #p.code > 20000 then return { succes=false, erreur="Code Luau invalide." } end

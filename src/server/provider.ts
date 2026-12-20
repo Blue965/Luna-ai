@@ -1,26 +1,13 @@
 /**
  * Fournisseur IA de Luna AI.
  *
- * Chaîne de résolution (serveur uniquement) :
- *   1. Clé OpenRouter personnelle de l'utilisateur (BYOK, chiffrée en base)
- *      → API OpenRouter avec LE modèle qu'il a choisi. En cas d'échec,
- *      l'erreur est propagée (pas de repli silencieux : l'utilisateur doit
- *      savoir si sa clé ou son modèle pose problème).
- *   2. OPENAI_API_KEY configuré    → API OpenAI (chat completions)
- *   3. ANTHROPIC_API_KEY configuré → API Anthropic (messages)
- *   4. Sinon                       → SDK intégré z-ai-web-dev-sdk
- *   5. En cas d'échec              → générateur de secours "mode démo"
- *                                     (réponses réalistes clairement signalées)
- *
- * Les clés restent côté serveur et ne sont jamais exposées au frontend.
+ * Le modèle est choisi côté serveur. Aucun fournisseur ou modèle n'est
+ * configuré depuis le navigateur : les clés restent privées et le site
+ * conserve une qualité constante pour tous les comptes.
  */
 import type { AiProviderId } from "@/lib/types";
 import { GatewayError, streamChatCompletion } from "@lovable.dev/ai-gateway";
 import { reasoningEffort, THINKING_GUIDE, type ThinkingMode } from "@/lib/mission-options";
-import { callOpenRouter, OpenRouterError, type UserOpenRouterContext } from "@/server/openrouter";
-
-export { OpenRouterError };
-export type { UserOpenRouterContext };
 
 export interface AiMessage {
   role: "user" | "assistant";
@@ -33,7 +20,7 @@ export interface AiCallResult {
   demo: boolean;
 }
 
-export function availableProvider(): Exclude<AiProviderId, "demo" | "openrouter"> {
+export function availableProvider(): Exclude<AiProviderId, "demo"> {
   return "lovable";
 }
 
@@ -91,7 +78,7 @@ async function callGateway(system: string, messages: AiMessage[], model: string 
     console.error("[Luna AI] Gateway", error.code, error.ids, error.outcome);
     const status = error.httpStatus ?? 502;
     const message = status === 429 ? "Trop de demandes. Réessaie dans quelques instants."
-      : status === 402 ? "Les crédits IA du site sont épuisés. Ajoute ta clé OpenRouter dans Paramètres ou réessaie plus tard."
+      : status === 402 ? "Les crédits IA du site sont épuisés. Réessaie plus tard."
       : status === 403 ? "Ce modèle est indisponible pour ce site."
       : "La génération n'a pas pu aboutir. Ta demande est conservée ; vérifie avant de la relancer.";
     throw new AiGatewayError(status, message);
@@ -103,29 +90,17 @@ async function callGateway(system: string, messages: AiMessage[], model: string 
 /* ------------------------------------------------------------------ */
 
 /**
- * Appelle le fournisseur IA : clé OpenRouter personnelle si configurée,
- * sinon le modèle intégré. Les erreurs sont propagées pour afficher un
- * message clair (plus de faux « mode démo » silencieux).
+ * Appelle le modèle Luna intégré côté serveur. Les erreurs sont propagées
+ * pour afficher un message clair (plus de faux « mode démo » silencieux).
  */
 export async function callLuna(
   system: string,
   messages: AiMessage[],
-  _demoFallback: () => string,
-  openrouter?: UserOpenRouterContext,
+  model: string = GATEWAY_MODEL,
   thinkingMode: ThinkingMode = "standard"
 ): Promise<AiCallResult> {
   const fullSystem = system + QUALITY_GUIDE + (thinkingMode === "thinking" ? THINKING_GUIDE : "");
-  const builtin = openrouter?.builtinModel ?? GATEWAY_MODEL;
-  if (openrouter?.apiKey) {
-    try {
-      const content = await callOpenRouter(openrouter.apiKey, openrouter.model, fullSystem, messages, thinkingMode);
-      return { content, provider: "openrouter", demo: false };
-    } catch (error) {
-      // Secours : la clé OpenRouter ou son modèle a échoué → modèle Luna intégré.
-      console.warn("[Luna AI] OpenRouter a échoué, bascule sur", builtin, error instanceof Error ? error.message : error);
-    }
-  }
-  const content = await callGateway(fullSystem, messages, builtin, thinkingMode);
+  const content = await callGateway(fullSystem, messages, model, thinkingMode);
   return { content, provider: "lovable", demo: false };
 }
 

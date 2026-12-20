@@ -22,8 +22,6 @@ import { Route as ApiAiGameplayRouteImport } from './routes/api/ai/gameplay'
 import { Route as ApiAiGenerateRouteImport } from './routes/api/ai/generate'
 import { Route as ApiHistoryIndexRouteImport } from './routes/api/history/index'
 import { Route as ApiHistoryIdRouteImport } from './routes/api/history/$id'
-import { Route as ApiOpenrouterIndexRouteImport } from './routes/api/openrouter/index'
-import { Route as ApiOpenrouterModelsRouteImport } from './routes/api/openrouter/models'
 import { Route as ApiPublicLogsRouteImport } from './routes/api/public/logs'
 import { Route as ApiPublicPluginRouteImport } from './routes/api/public/plugin'
 import { Route as ApiPublicPollRouteImport } from './routes/api/public/poll'
@@ -102,16 +100,6 @@ const ApiHistoryIdRoute = ApiHistoryIdRouteImport.update({
   path: '/api/history/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ApiOpenrouterIndexRoute = ApiOpenrouterIndexRouteImport.update({
-  id: '/api/openrouter/',
-  path: '/api/openrouter/',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ApiOpenrouterModelsRoute = ApiOpenrouterModelsRouteImport.update({
-  id: '/api/openrouter/models',
-  path: '/api/openrouter/models',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const ApiPublicLogsRoute = ApiPublicLogsRouteImport.update({
   id: '/api/public/logs',
   path: '/api/public/logs',
@@ -186,7 +174,6 @@ export interface FileRoutesByFullPath {
   '/api/ai/gameplay': typeof ApiAiGameplayRoute
   '/api/ai/generate': typeof ApiAiGenerateRoute
   '/api/history/$id': typeof ApiHistoryIdRoute
-  '/api/openrouter/models': typeof ApiOpenrouterModelsRoute
   '/api/public/logs': typeof ApiPublicLogsRoute
   '/api/public/plugin': typeof ApiPublicPluginRoute
   '/api/public/poll': typeof ApiPublicPollRoute
@@ -196,7 +183,6 @@ export interface FileRoutesByFullPath {
   '/api/user/preferences': typeof ApiUserPreferencesRoute
   '/api/user/profile': typeof ApiUserProfileRoute
   '/api/history/': typeof ApiHistoryIndexRoute
-  '/api/openrouter/': typeof ApiOpenrouterIndexRoute
   '/api/ai/mission/export': typeof ApiAiMissionExportRoute
   '/api/ai/mission/plan': typeof ApiAiMissionPlanRoute
   '/api/ai/mission/plans': typeof ApiAiMissionPlansRoute
@@ -215,7 +201,6 @@ export interface FileRoutesByTo {
   '/api/ai/gameplay': typeof ApiAiGameplayRoute
   '/api/ai/generate': typeof ApiAiGenerateRoute
   '/api/history/$id': typeof ApiHistoryIdRoute
-  '/api/openrouter/models': typeof ApiOpenrouterModelsRoute
   '/api/public/logs': typeof ApiPublicLogsRoute
   '/api/public/plugin': typeof ApiPublicPluginRoute
   '/api/public/poll': typeof ApiPublicPollRoute
@@ -225,7 +210,6 @@ export interface FileRoutesByTo {
   '/api/user/preferences': typeof ApiUserPreferencesRoute
   '/api/user/profile': typeof ApiUserProfileRoute
   '/api/history': typeof ApiHistoryIndexRoute
-  '/api/openrouter': typeof ApiOpenrouterIndexRoute
   '/api/ai/mission/export': typeof ApiAiMissionExportRoute
   '/api/ai/mission/plan': typeof ApiAiMissionPlanRoute
   '/api/ai/mission/plans': typeof ApiAiMissionPlansRoute
@@ -245,7 +229,6 @@ export interface FileRoutesById {
   '/api/ai/gameplay': typeof ApiAiGameplayRoute
   '/api/ai/generate': typeof ApiAiGenerateRoute
   '/api/history/$id': typeof ApiHistoryIdRoute
-  '/api/openrouter/models': typeof ApiOpenrouterModelsRoute
   '/api/public/logs': typeof ApiPublicLogsRoute
   '/api/public/plugin': typeof ApiPublicPluginRoute
   '/api/public/poll': typeof ApiPublicPollRoute
@@ -255,7 +238,6 @@ export interface FileRoutesById {
   '/api/user/preferences': typeof ApiUserPreferencesRoute
   '/api/user/profile': typeof ApiUserProfileRoute
   '/api/history/': typeof ApiHistoryIndexRoute
-  '/api/openrouter/': typeof ApiOpenrouterIndexRoute
   '/api/ai/mission/export': typeof ApiAiMissionExportRoute
   '/api/ai/mission/plan': typeof ApiAiMissionPlanRoute
   '/api/ai/mission/plans': typeof ApiAiMissionPlansRoute
@@ -276,7 +258,6 @@ export interface FileRouteTypes {
     | '/api/ai/gameplay'
     | '/api/ai/generate'
     | '/api/history/$id'
-    | '/api/openrouter/models'
     | '/api/public/logs'
     | '/api/public/plugin'
     | '/api/public/poll'
@@ -286,7 +267,6 @@ export interface FileRouteTypes {
     | '/api/user/preferences'
     | '/api/user/profile'
     | '/api/history/'
-    | '/api/openrouter/'
     | '/api/ai/mission/export'
     | '/api/ai/mission/plan'
     | '/api/ai/mission/plans'
@@ -305,7 +285,6 @@ export interface FileRouteTypes {
     | '/api/ai/gameplay'
     | '/api/ai/generate'
     | '/api/history/$id'
-    | '/api/openrouter/models'
     | '/api/public/logs'
     | '/api/public/plugin'
     | '/api/public/poll'
@@ -315,7 +294,6 @@ export interface FileRouteTypes {
     | '/api/user/preferences'
     | '/api/user/profile'
     | '/api/history'
-    | '/api/openrouter'
     | '/api/ai/mission/export'
     | '/api/ai/mission/plan'
     | '/api/ai/mission/plans'
@@ -334,7 +312,6 @@ export interface FileRouteTypes {
     | '/api/ai/gameplay'
     | '/api/ai/generate'
     | '/api/history/$id'
-    | '/api/openrouter/models'
     | '/api/public/logs'
     | '/api/public/plugin'
     | '/api/public/poll'
@@ -344,7 +321,6 @@ export interface FileRouteTypes {
     | '/api/user/preferences'
     | '/api/user/profile'
     | '/api/history/'
-    | '/api/openrouter/'
     | '/api/ai/mission/export'
     | '/api/ai/mission/plan'
     | '/api/ai/mission/plans'
@@ -364,7 +340,6 @@ export interface RootRouteChildren {
   ApiAiGameplayRoute: typeof ApiAiGameplayRoute
   ApiAiGenerateRoute: typeof ApiAiGenerateRoute
   ApiHistoryIdRoute: typeof ApiHistoryIdRoute
-  ApiOpenrouterModelsRoute: typeof ApiOpenrouterModelsRoute
   ApiPublicLogsRoute: typeof ApiPublicLogsRoute
   ApiPublicPluginRoute: typeof ApiPublicPluginRoute
   ApiPublicPollRoute: typeof ApiPublicPollRoute
@@ -374,7 +349,6 @@ export interface RootRouteChildren {
   ApiUserPreferencesRoute: typeof ApiUserPreferencesRoute
   ApiUserProfileRoute: typeof ApiUserProfileRoute
   ApiHistoryIndexRoute: typeof ApiHistoryIndexRoute
-  ApiOpenrouterIndexRoute: typeof ApiOpenrouterIndexRoute
   ApiAiMissionExportRoute: typeof ApiAiMissionExportRoute
   ApiAiMissionPlanRoute: typeof ApiAiMissionPlanRoute
   ApiAiMissionPlansRoute: typeof ApiAiMissionPlansRoute
@@ -472,20 +446,6 @@ declare module '@tanstack/react-router' {
       path: '/api/history/$id'
       fullPath: '/api/history/$id'
       preLoaderRoute: typeof ApiHistoryIdRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/openrouter/': {
-      id: '/api/openrouter/'
-      path: '/api/openrouter'
-      fullPath: '/api/openrouter/'
-      preLoaderRoute: typeof ApiOpenrouterIndexRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/openrouter/models': {
-      id: '/api/openrouter/models'
-      path: '/api/openrouter/models'
-      fullPath: '/api/openrouter/models'
-      preLoaderRoute: typeof ApiOpenrouterModelsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/public/logs': {
@@ -588,7 +548,6 @@ const rootRouteChildren: RootRouteChildren = {
   ApiAiGameplayRoute: ApiAiGameplayRoute,
   ApiAiGenerateRoute: ApiAiGenerateRoute,
   ApiHistoryIdRoute: ApiHistoryIdRoute,
-  ApiOpenrouterModelsRoute: ApiOpenrouterModelsRoute,
   ApiPublicLogsRoute: ApiPublicLogsRoute,
   ApiPublicPluginRoute: ApiPublicPluginRoute,
   ApiPublicPollRoute: ApiPublicPollRoute,
@@ -598,7 +557,6 @@ const rootRouteChildren: RootRouteChildren = {
   ApiUserPreferencesRoute: ApiUserPreferencesRoute,
   ApiUserProfileRoute: ApiUserProfileRoute,
   ApiHistoryIndexRoute: ApiHistoryIndexRoute,
-  ApiOpenrouterIndexRoute: ApiOpenrouterIndexRoute,
   ApiAiMissionExportRoute: ApiAiMissionExportRoute,
   ApiAiMissionPlanRoute: ApiAiMissionPlanRoute,
   ApiAiMissionPlansRoute: ApiAiMissionPlansRoute,

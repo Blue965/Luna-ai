@@ -13,10 +13,8 @@
 import { sqlDb as supabaseAdmin } from "@/integrations/neon/query-adapter";
 import { extractJsonObject, callLuna, type AiMessage } from "@/server/provider";
 import { getSystemPrompt } from "@/server/prompts";
-import type { UserOpenRouterContext } from "@/server/openrouter";
 import type { AiProviderId, MissionActivity } from "@/lib/types";
 import { executeMissionTool, getAliveForUser, type ToolContext } from "@/server/tools";
-import { sanitizeUserContent } from "@/server/api-utils";
 import { needsPlanProposal, type ThinkingMode } from "@/lib/mission-options";
 
 const MAX_ITERATIONS = 30;
@@ -74,7 +72,8 @@ export interface MissionTurnInput {
   history: AiMessage[];
   /** Nouveau message utilisateur (déjà nettoyé). */
   userMessage: string;
-  openrouter?: UserOpenRouterContext;
+  /** Modèle intégré choisi dans les préférences. */
+  builtinModel?: string;
   thinkingMode?: ThinkingMode;
   /** Verified acceptance from the plan handler, not a client option. */
   acceptedPlan?: boolean;
@@ -85,45 +84,6 @@ export interface MissionTurnOutput {
   activity: MissionActivity[];
   provider: AiProviderId;
   demo: boolean;
-}
-
-/* ------------------------------------------------------------------ */
-/* Mode démo                                                           */
-/* ------------------------------------------------------------------ */
-
-const DEMO_PLAN_TRIGGERS =
-  /(plan|script|cr[éeé]|ajoute|impl[ée]mente|syst[èe]me|corrige|am[ée]liore|ajouter|construis)/i;
-
-function demoReplyFor(message: string): string {
-  return `⚠️ **Mode démonstration** — aucun fournisseur IA actif pour répondre vraiment.
-
-Avec une clé IA configurée, je pourrais :
-1. Analyser ta demande : « ${sanitizeUserContent(message).slice(0, 140)} »
-2. Te proposer un **plan de match** accepté en un clic, avec ses étapes affichées en direct
-3. Utiliser mes **outils Roblox** : lister tes jeux publics, lancer un playtest via le plugin Studio, lire la console Output
-
-**Pour activer le vrai chat Luna :** ouvre **Paramètres → Clé OpenRouter**, colle ta clé gratuite (openrouter.ai/keys) et choisis un modèle.`;
-}
-
-/** Plan de démonstration créé en mode démo pour montrer le flux d'acceptation. */
-async function maybeCreateDemoPlan(
-  message: string,
-  ctx: ToolContext
-): Promise<{ id: string; title: string } | null> {
-  if (!DEMO_PLAN_TRIGGERS.test(message)) return null;
-  const { data: plan } = await supabaseAdmin.from("action_plans").insert({
-      conversation_id: ctx.conversationId,
-      user_id: ctx.userId,
-      title: "Plan de démonstration",
-      steps: ([
-        { description: "Analyser ta demande et le contexte du jeu", status: "en_attente" },
-        { description: "Rédiger le script Luau commenté", status: "en_attente" },
-        { description: "Expliquer l'emplacement dans Roblox Studio", status: "en_attente" },
-        { description: "Lancer un playtest et vérifier la console", status: "en_attente" },
-      ]),
-      status: "proposed",
-  }).select("id,title").single();
-  return plan ? { id: plan.id, title: plan.title } : null;
 }
 
 /* ------------------------------------------------------------------ */
@@ -162,36 +122,18 @@ export async function runMissionTurn(input: MissionTurnInput): Promise<MissionTu
   ];
 
   let reply = "";
-  let provider: AiProviderId = "demo";
-  let demo = true;
+  let provider: AiProviderId = "lovable";
+  let demo = false;
 
   for (let iteration = 0; iteration < MAX_ITERATIONS; iteration++) {
     const aiResult = await callLuna(
       systemPrompt,
       messages,
-      () => JSON.stringify({ action: "reponse", contenu: demoReplyFor(input.userMessage) }),
-      input.openrouter,
+      input.builtinModel,
       input.thinkingMode ?? "standard"
     );
     provider = aiResult.provider;
     demo = aiResult.demo;
-
-    // Mode démo : réponse directe (hors protocole) + éventuel plan de démo.
-    if (aiResult.demo) {
-      reply = demoReplyFor(input.userMessage);
-      const demoPlan = await maybeCreateDemoPlan(input.userMessage, ctx);
-      if (demoPlan) {
-        activity.push({
-          id: `act-demo-${Date.now()}`,
-          tool: "propose_plan",
-          label: `Plan proposé : ${demoPlan.title}`,
-          detail: "Démonstration — en attente d'acceptation.",
-          status: "ok",
-        });
-        reply += `\n\n[[PLAN:${demoPlan.id}]]`;
-      }
-      break;
-    }
 
     let parsed = extractJsonObject<{
       action?: string;

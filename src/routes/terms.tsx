@@ -71,8 +71,8 @@ function TermsPage() {
             ou tout code visant à contourner les protections de jeux ou de plateformes ;
           </li>
           <li>
-            enfreindre les conditions d&apos;utilisation de Roblox, d&apos;OpenRouter ou de tout
-            autre service tiers ;
+            enfreindre les conditions d&apos;utilisation de Roblox, Clerk ou de tout autre
+            service tiers ;
           </li>
           <li>
             abuser du service : contournement des limites de débit, accès automatisé non autorisé,
@@ -84,9 +84,8 @@ function TermsPage() {
           </li>
         </ul>
         <p>
-          Si tu utilises ta propre clé OpenRouter (BYOK), tu en restes l&apos;unique responsable :
-          son usage est soumis aux conditions d&apos;OpenRouter, et tu t&apos;engages à ne pas
-          l&apos;utiliser depuis Luna AI à des fins interdites par ses conditions.
+          Les clés IA sont gérées par Luna AI côté serveur. Tu ne dois pas tenter d&apos;exposer,
+          de remplacer ou de détourner ces clés pour contourner les protections du service.
         </p>
       </LegalSection>
 

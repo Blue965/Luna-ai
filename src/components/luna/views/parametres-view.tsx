@@ -6,15 +6,13 @@
 import { apiFetch } from "@/lib/api-client";
 import { useClerk } from "@clerk/tanstack-react-start";
 import { useCallback, useEffect, useState } from "react";
-import { Check, Cpu, Eye, EyeOff, ExternalLink, KeyRound, Loader2, LogOut, Settings, ShieldCheck, Trash2, TriangleAlert, UserRound } from "lucide-react";
+import { Check, Loader2, LogOut, Settings, ShieldCheck, Trash2, UserRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Separator } from "@/components/ui/separator";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Alert, AlertDescription } from "@/components/ui/alert";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -28,18 +26,16 @@ import {
 } from "@/components/ui/alert-dialog";
 import { UserAvatar } from "@/components/luna/user-avatar";
 import { DemoBadge } from "@/components/luna/demo-badge";
-import { ModelPickerDialog } from "@/components/luna/model-picker-dialog";
 import { useLunaStore } from "@/hooks/use-luna-store";
 import { toast } from "sonner";
 import { AVATAR_COLORS, preferencesSchema, profileUpdateSchema } from "@/lib/validation";
-import type { ScriptFocus, ScriptLevel, ScriptType, UserOpenRouterStatus, UserPreferences, UserStats } from "@/lib/types";
+import type { ScriptFocus, ScriptLevel, ScriptType, UserPreferences, UserStats } from "@/lib/types";
 
 export function ParametresView() {
   const { signOut } = useClerk();
   const user = useLunaStore((s) => s.user);
   const setUser = useLunaStore((s) => s.setUser);
   const setView = useLunaStore((s) => s.setView);
-  const config = useLunaStore((s) => s.config);
   const [preferences, setPreferences] = useState<UserPreferences | null>(null);
   const [stats, setStats] = useState<UserStats | null>(null);
   const [saving, setSaving] = useState(false);
@@ -119,101 +115,6 @@ export function ParametresView() {
       toast.error("Erreur réseau pendant la suppression.");
     } finally {
       setDeleting(false);
-    }
-  };
-
-  /* --- Clé OpenRouter personnelle (BYOK) --- */
-  const [keyInput, setKeyInput] = useState("");
-  const [showKey, setShowKey] = useState(false);
-  const [savingKey, setSavingKey] = useState(false);
-  const [keyError, setKeyError] = useState<string | null>(null);
-  const [keyInfo, setKeyInfo] = useState<{
-    isFreeTier: boolean;
-    usage: number | null;
-    limit: number | null;
-  } | null>(null);
-  const [pickerOpen, setPickerOpen] = useState(false);
-  const [removingKey, setRemovingKey] = useState(false);
-
-  const orStatus = user?.openrouter;
-
-  const saveKey = async () => {
-    if (!user) return;
-    const apiKey = keyInput.trim();
-    if (!apiKey) return;
-    setSavingKey(true);
-    setKeyError(null);
-    try {
-      const response = await apiFetch("/api/openrouter", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ apiKey }),
-      });
-      const data = (await response.json()) as {
-        ok?: boolean;
-        status?: UserOpenRouterStatus;
-        keyInfo?: { isFreeTier: boolean; usage: number | null; limit: number | null };
-        error?: string;
-      };
-      if (!response.ok || !data.status) {
-        setKeyError(data.error ?? "La clé n'a pas pu être vérifiée par OpenRouter.");
-        return;
-      }
-      setUser({ ...user, openrouter: data.status });
-      if (data.keyInfo) setKeyInfo(data.keyInfo);
-      setKeyInput("");
-      setShowKey(false);
-      toast.success(
-        data.status.defaultModel
-          ? `Clé enregistrée ! Modèle par défaut : ${data.status.defaultModel}`
-          : "Clé OpenRouter enregistrée et vérifiée !"
-      );
-    } catch {
-      setKeyError("Erreur réseau pendant la vérification de la clé.");
-    } finally {
-      setSavingKey(false);
-    }
-  };
-
-  const removeKey = async () => {
-    if (!user) return;
-    setRemovingKey(true);
-    try {
-      const response = await apiFetch("/api/openrouter", { method: "DELETE" });
-      const data = (await response.json()) as { ok?: boolean; status?: UserOpenRouterStatus; error?: string };
-      if (!response.ok || !data.status) {
-        toast.error(data.error ?? "Le retrait de la clé a échoué.");
-        return;
-      }
-      setUser({ ...user, openrouter: data.status });
-      setKeyInfo(null);
-      toast.success("Clé retirée. Luna réutilise son modèle intégré.");
-    } catch {
-      toast.error("Erreur réseau pendant le retrait de la clé.");
-    } finally {
-      setRemovingKey(false);
-    }
-  };
-
-  const pickModel = async (modelId: string): Promise<boolean> => {
-    if (!user) return false;
-    try {
-      const response = await apiFetch("/api/openrouter", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ model: modelId }),
-      });
-      const data = (await response.json()) as { ok?: boolean; status?: UserOpenRouterStatus; error?: string };
-      if (!response.ok || !data.status) {
-        toast.error(data.error ?? "La sélection du modèle a échoué.");
-        return false;
-      }
-      setUser({ ...user, openrouter: data.status });
-      toast.success(`Modèle sélectionné : ${modelId}`);
-      return true;
-    } catch {
-      toast.error("Erreur réseau pendant la sélection du modèle.");
-      return false;
     }
   };
 
@@ -388,7 +289,7 @@ export function ParametresView() {
           {user.isDemo
             ? "Ce compte est fictif : aucune authentification Roblox n'a été effectuée. Connecte-toi avec Roblox ou par email pour un compte réel."
             : user.email
-              ? "Ce compte est protégé par mot de passe (haché scrypt, jamais lisible). Ta clé OpenRouter reste chiffrée AES-256-GCM."
+              ? "Ce compte est protégé par Clerk. Tes identifiants restent gérés par Clerk."
               : "Ce compte est lié à ton profil Roblox via l'authentification officielle OAuth (PKCE). Aucun mot de passe n'est stocké par Luna AI."}
         </div>
       </section>
@@ -486,194 +387,6 @@ export function ParametresView() {
             />
           </div>
         </div>
-      </section>
-
-      {/* Intelligence artificielle — clé OpenRouter personnelle (BYOK) */}
-      <section aria-labelledby="ai-heading" className="mt-5 rounded-xl border border-zinc-800 bg-zinc-925 p-5">
-        <h2 id="ai-heading" className="flex items-center gap-2 text-[15px] font-semibold text-zinc-100">
-          <KeyRound className="h-4 w-4 text-violet-400" aria-hidden="true" />
-          Modèle IA — ta clé OpenRouter
-        </h2>
-        <p className="mt-1.5 text-[12.5px] leading-relaxed text-zinc-400">
-          Ajoute ta propre clé OpenRouter (gratuite) pour débloquer{" "}
-          <span className="font-medium text-zinc-200">tous les modèles IA</span> et choisir celui
-          qu&apos;utilisent les trois assistants. Les modèles estampillés « Gratuit » ne consomment
-          rien sur ton compte.
-        </p>
-        <a
-          href="https://openrouter.ai/settings/keys"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="mt-2 inline-flex items-center gap-1 text-[12px] font-medium text-violet-400 transition-colors hover:text-violet-300"
-        >
-          <ExternalLink className="h-3 w-3" aria-hidden="true" />
-          Créer une clé gratuite sur openrouter.ai
-        </a>
-
-        {config && !config.byokCryptoConfigured ? (
-          <Alert className="mt-3 border-amber-500/30 bg-amber-500/5 text-amber-300">
-            <TriangleAlert className="h-4 w-4" aria-hidden="true" />
-            <AlertDescription className="text-[12.5px] leading-relaxed">
-              Le chiffrement serveur (APP_SECRET) est indisponible : l&apos;enregistrement
-              d&apos;une clé est désactivé pour te protéger. L&apos;administrateur du serveur doit
-              définir la variable d&apos;environnement APP_SECRET puis redémarrer.
-            </AlertDescription>
-          </Alert>
-        ) : null}
-
-        {orStatus?.configured ? (
-          <div className="mt-4 space-y-3">
-            <div className="flex flex-wrap items-center gap-3 rounded-lg border border-emerald-500/25 bg-emerald-500/5 p-3.5">
-              <span className="flex h-2.5 w-2.5 shrink-0 rounded-full bg-emerald-400" aria-hidden="true" />
-              <div className="min-w-0 flex-1">
-                <p className="text-[13px] font-medium text-zinc-100">
-                  Clé connectée · <span className="font-mono text-[12.5px] text-zinc-400">{orStatus.keyHint}</span>
-                </p>
-                <p className="mt-0.5 text-[11.5px] text-zinc-500">
-                  {keyInfo ? (
-                    <>
-                      {keyInfo.isFreeTier ? "Offre gratuite · " : ""}
-                      {keyInfo.usage != null
-                        ? `${keyInfo.usage >= 1 ? keyInfo.usage.toFixed(2) : keyInfo.usage.toFixed(4)} $ utilisés`
-                        : ""}
-                      {keyInfo.limit != null
-                        ? ` sur ${keyInfo.limit === 0 ? "illimité" : `${keyInfo.limit} $`}`
-                        : ""}
-                      {" · "}
-                    </>
-                  ) : null}
-                  {orStatus.verifiedAt
-                    ? `vérifiée le ${new Date(orStatus.verifiedAt).toLocaleDateString("fr-FR", {
-                        day: "numeric",
-                        month: "short",
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      })}`
-                    : null}
-                </p>
-              </div>
-              <Badge className="shrink-0 border-emerald-500/30 bg-emerald-500/10 text-emerald-400">Actif</Badge>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-3 rounded-lg border border-zinc-800 bg-zinc-950/60 p-3.5">
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-violet-500/30 bg-violet-500/10">
-                <Cpu className="h-4 w-4 text-violet-400" aria-hidden="true" />
-              </span>
-              <div className="min-w-0 flex-1">
-                <p className="text-[11px] uppercase tracking-wider text-zinc-500">Modèle actif des 3 assistants</p>
-                <p className="truncate font-mono text-[12.5px] text-zinc-100">
-                  {orStatus.defaultModel ?? "Automatique (premier modèle gratuit disponible)"}
-                </p>
-              </div>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setPickerOpen(true)}
-                className="shrink-0 gap-1.5 border-zinc-700 text-zinc-200 hover:bg-zinc-800"
-              >
-                Changer de modèle
-              </Button>
-              <AlertDialog>
-                <AlertDialogTrigger asChild>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="shrink-0 gap-1.5 border-red-500/40 text-red-400 hover:bg-red-500/10 hover:text-red-300"
-                    aria-label="Retirer la clé OpenRouter"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    Retirer la clé
-                  </Button>
-                </AlertDialogTrigger>
-                <AlertDialogContent className="border-zinc-800 bg-zinc-900">
-                  <AlertDialogHeader>
-                    <AlertDialogTitle className="text-zinc-100">Retirer ta clé OpenRouter ?</AlertDialogTitle>
-                    <AlertDialogDescription className="text-[13.5px] leading-relaxed text-zinc-400">
-                      La clé chiffrée est immédiatement supprimée de ton compte et Luna retrouve
-                      son modèle intégré. Tu pourras en ajouter une nouvelle à tout moment.
-                    </AlertDialogDescription>
-                  </AlertDialogHeader>
-                  <AlertDialogFooter>
-                    <AlertDialogCancel className="border-zinc-700 bg-transparent text-zinc-300 hover:bg-zinc-800">
-                      Annuler
-                    </AlertDialogCancel>
-                    <AlertDialogAction
-                      onClick={(e) => {
-                        e.preventDefault();
-                        void removeKey();
-                      }}
-                      className="bg-red-600 text-white hover:bg-red-500"
-                    >
-                      {removingKey ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-                      Retirer la clé
-                    </AlertDialogAction>
-                  </AlertDialogFooter>
-                </AlertDialogContent>
-              </AlertDialog>
-            </div>
-          </div>
-        ) : (
-          <form
-            className="mt-4"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void saveKey();
-            }}
-          >
-            <Label htmlFor="openrouter-key" className="text-[13px] text-zinc-300">
-              Clé API OpenRouter
-            </Label>
-            <div className="mt-2 flex gap-2">
-              <div className="relative flex-1">
-                <Input
-                  id="openrouter-key"
-                  type={showKey ? "text" : "password"}
-                  value={keyInput}
-                  onChange={(e) => setKeyInput(e.target.value)}
-                  placeholder="sk-or-v1-…"
-                  autoComplete="off"
-                  spellCheck={false}
-                  className="border-zinc-800 bg-zinc-950/70 pr-10 font-mono text-[12.5px] placeholder:text-zinc-600"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowKey((v) => !v)}
-                  aria-label={showKey ? "Masquer la clé" : "Afficher la clé"}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-zinc-500 transition-colors hover:text-zinc-300"
-                >
-                  {showKey ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}
-                </button>
-              </div>
-              <Button
-                type="submit"
-                disabled={savingKey || keyInput.trim().length < 30}
-                className="shrink-0 gap-1.5 bg-violet-600 text-white hover:bg-violet-500"
-              >
-                {savingKey ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <ShieldCheck className="h-4 w-4" aria-hidden="true" />}
-                {savingKey ? "Vérification…" : "Enregistrer"}
-              </Button>
-            </div>
-            {keyError ? (
-              <Alert variant="destructive" className="mt-3 border-red-500/40 bg-red-500/10 text-red-300">
-                <TriangleAlert className="h-4 w-4" />
-                <AlertDescription className="text-[12.5px]">{keyError}</AlertDescription>
-              </Alert>
-            ) : null}
-            <p className="mt-2.5 text-[11.5px] leading-relaxed text-zinc-500">
-              La clé est vérifiée en direct auprès d&apos;OpenRouter, puis chiffrée (AES-256-GCM) et
-              stockée uniquement sur ton compte : jamais affichée en clair, jamais partagée, jamais
-              utilisée pour d&apos;autres requêtes que les tiennes.
-            </p>
-          </form>
-        )}
-
-        <ModelPickerDialog
-          open={pickerOpen}
-          onOpenChange={setPickerOpen}
-          currentModel={orStatus?.configured ? orStatus.defaultModel : null}
-          hasKey={Boolean(orStatus?.configured)}
-          onPick={pickModel}
-        />
       </section>
 
       {/* Utilisation */}

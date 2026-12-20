@@ -206,6 +206,8 @@ local function handleCommand(cmd)
                 return readSelection()
         elseif kind == "multi_edit" then
                 return multiEdit(cmd.payload or {})
+        elseif kind == "create_objects" then
+                return createObjects(cmd.payload or {})
         elseif kind == "execute_luau" then
                 return executeLuau(cmd.payload or {}, cmd.id)
         end

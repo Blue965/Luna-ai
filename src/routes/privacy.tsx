@@ -6,9 +6,9 @@ export const Route = createFileRoute("/privacy")({
   head: () => ({
     meta: [
       { title: "Politique de confidentialité — Luna AI" },
-      { name: "description", content: "Comment Luna AI collecte, utilise et protège tes données : profil Roblox, conversations, clé OpenRouter chiffrée et suppression du compte." },
+      { name: "description", content: "Comment Luna AI collecte, utilise et protège tes données : profil Clerk, conversations, SQL Neon et suppression du compte." },
       { property: "og:title", content: "Politique de confidentialité — Luna AI" },
-      { property: "og:description", content: "Comment Luna AI collecte, utilise et protège tes données : profil Roblox, conversations, clé OpenRouter chiffrée et suppression du compte." },
+      { property: "og:description", content: "Comment Luna AI collecte, utilise et protège tes données : profil Clerk, conversations, SQL Neon et suppression du compte." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -21,8 +21,8 @@ function PrivacyPage() {
     <LegalPage title="Politique de confidentialité" updated="10 novembre 2026">
       <LegalNote>
         Résumé en une phrase : Luna AI conserve le minimum nécessaire pour te connecter avec
-        Roblox et sauvegarder ton travail — ta clé OpenRouter est chiffrée, n&apos;est jamais
-        partagée, et tu peux tout supprimer en un clic.
+        Clerk et sauvegarder ton travail — les clés IA restent côté serveur et tu peux tout
+        supprimer en un clic.
       </LegalNote>
 
       <LegalSection number="1." title="Responsable et périmètre">
@@ -68,10 +68,6 @@ function PrivacyPage() {
             d&apos;interface et modèle IA sélectionné.
           </li>
           <li>
-            <strong className="font-medium text-zinc-300">Clé OpenRouter personnelle</strong> —
-            uniquement si tu décides d&apos;en enregistrer une (voir section 4).
-          </li>
-          <li>
             <strong className="font-medium text-zinc-300">Données de sécurité minimales</strong> —
             cookie de session et compteurs de limitation de débit (anti-abus), conservés localement.
           </li>
@@ -92,24 +88,17 @@ function PrivacyPage() {
         </ul>
       </LegalSection>
 
-      <LegalSection number="4." title="Ta clé OpenRouter (BYOK)">
+      <LegalSection number="4." title="Intelligence artificielle">
         <p>
-          Si tu enregistres ta propre clé OpenRouter gratuite dans Paramètres, elle est{" "}
-          <strong className="font-medium text-zinc-300">chiffrée AES-256-GCM au repos</strong>{" "}
-          avec une clé dérivée d&apos;un secret serveur, puis stockée en base dans sa forme
-          chiffrée. Elle n&apos;est :
+          Les appels IA sont effectués uniquement depuis le serveur Luna AI. Aucun utilisateur
+          n&apos;a besoin de fournir aucune clé de fournisseur IA.
         </p>
         <ul className="list-disc space-y-1.5 pl-5">
-          <li>jamais renvoyée au navigateur — seul un indice des 4 derniers caractères est affiché ;</li>
-          <li>utilisée uniquement pour adresser tes requêtes IA aux serveurs d&apos;OpenRouter ;</li>
-          <li>jamais transmise à un autre tiers ;</li>
-          <li>supprimée immédiatement et définitivement quand tu la retires.</li>
+          <li>les clés sont conservées dans les variables secrètes du serveur ;</li>
+          <li>elles ne sont jamais renvoyées au navigateur ;</li>
+          <li>tes messages sont utilisés pour produire la réponse demandée ;</li>
+          <li>les limites de débit protègent le service contre les abus.</li>
         </ul>
-        <p>
-          Quand tu utilises ton propre modèle via OpenRouter, les contenus de tes requêtes sont
-          traités par OpenRouter selon sa propre politique de confidentialité. Tu peux à tout
-          moment supprimer ta clé pour revenir au modèle intégré.
-        </p>
       </LegalSection>
 
       <LegalSection number="5." title="Cookies">
@@ -124,10 +113,9 @@ function PrivacyPage() {
         <p>
           Tes données sont conservées tant que ton compte existe. Tu peux{" "}
           <strong className="font-medium text-zinc-300">supprimer ton compte et toutes tes
-          données</strong> (profil, conversations, clé OpenRouter, paramètres) depuis la page{" "}
+          données</strong> (profil, conversations, paramètres) depuis la page{" "}
           <strong className="font-medium text-zinc-300">Paramètres</strong> — la suppression est
-          immédiate et définitive. Tu peux également supprimer uniquement ta clé OpenRouter ou
-          chaque conversation individuellement.
+          immédiate et définitive. Tu peux également supprimer chaque conversation individuellement.
         </p>
       </LegalSection>
 
