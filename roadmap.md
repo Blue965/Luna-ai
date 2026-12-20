@@ -1,0 +1,19 @@
+# Luna AI
+- [x] Ajouter des compétences spécialisées pour builds, UI, animations, VFX, gameplay et vérification.
+- [x] Créer et intégrer un logo SVG lune et étoile approuvé et son icône de navigateur.
+- [x] Vérifier les compétences, une génération VFX connectée et l'affichage desktop/mobile.
+- [x] Ajouter des sons activables lors des étapes du Chat Luna.
+- [x] Ajouter un mode Thinking avec réflexion renforcée et état visible.
+- [x] Ajouter multi-edit, lecture de scripts/sélection et exécution Luau avec confirmation locale via le plugin Studio.
+- [x] Tester les transitions audio, options, autorisations, comportement simulé du plugin et affichage mobile.
+- [ ] Vérifier une réponse Thinking complète — bloqué par les crédits IA épuisés.
+- [x] Afficher chaque outil du Chat Luna en direct avec son état et son résultat.
+- [x] Ajouter l’insertion groupée de scripts avec validation, retour arrière explicite et Undo unique.
+- [x] Ajouter des compétences Roblox avancées et ne charger que celles pertinentes à la demande.
+- [x] Tester les nouvelles règles et le plugin simulé ; vérifier le fil d’activité avec une réponse lente de test.
+- [x] Ajouter l’outil de création de jeux complets avec les modèles intégrés sans clé personnelle.
+- [x] Générer le format .rbxlx avec scripts et scène ; vérifier XML et téléchargement privé sur desktop/mobile.
+- [x] Ajouter des compétences SFX et création de modèles procéduraux ; assets audio/mesh externes non générés.
+- [ ] Vérifier une génération de jeu complète par l’IA — bloquée par les crédits IA épuisés.
+- [ ] Ouvrir et jouer un export dans Roblox Studio — nécessite Roblox Studio, indisponible ici.
+- [ ] Vérifier les outils dans un vrai Roblox Studio — nécessite le nouveau plugin installé dans Studio.
