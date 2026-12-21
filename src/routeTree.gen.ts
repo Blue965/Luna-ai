@@ -17,6 +17,7 @@ import { Route as ApiStatsRouteImport } from './routes/api/stats'
 import { Route as SignInSplatRouteImport } from './routes/sign-in.$'
 import { Route as SignUpSplatRouteImport } from './routes/sign-up.$'
 import { Route as UserProfileSplatRouteImport } from './routes/user-profile.$'
+import { Route as ApiAiCreationsRouteImport } from './routes/api/ai/creations'
 import { Route as ApiAiDebugRouteImport } from './routes/api/ai/debug'
 import { Route as ApiAiGameplayRouteImport } from './routes/api/ai/gameplay'
 import { Route as ApiAiGenerateRouteImport } from './routes/api/ai/generate'
@@ -73,6 +74,11 @@ const SignUpSplatRoute = SignUpSplatRouteImport.update({
 const UserProfileSplatRoute = UserProfileSplatRouteImport.update({
   id: '/user-profile/$',
   path: '/user-profile/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiAiCreationsRoute = ApiAiCreationsRouteImport.update({
+  id: '/api/ai/creations',
+  path: '/api/ai/creations',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiAiDebugRoute = ApiAiDebugRouteImport.update({
@@ -170,6 +176,7 @@ export interface FileRoutesByFullPath {
   '/sign-in/$': typeof SignInSplatRoute
   '/sign-up/$': typeof SignUpSplatRoute
   '/user-profile/$': typeof UserProfileSplatRoute
+  '/api/ai/creations': typeof ApiAiCreationsRoute
   '/api/ai/debug': typeof ApiAiDebugRoute
   '/api/ai/gameplay': typeof ApiAiGameplayRoute
   '/api/ai/generate': typeof ApiAiGenerateRoute
@@ -197,6 +204,7 @@ export interface FileRoutesByTo {
   '/sign-in/$': typeof SignInSplatRoute
   '/sign-up/$': typeof SignUpSplatRoute
   '/user-profile/$': typeof UserProfileSplatRoute
+  '/api/ai/creations': typeof ApiAiCreationsRoute
   '/api/ai/debug': typeof ApiAiDebugRoute
   '/api/ai/gameplay': typeof ApiAiGameplayRoute
   '/api/ai/generate': typeof ApiAiGenerateRoute
@@ -225,6 +233,7 @@ export interface FileRoutesById {
   '/sign-in/$': typeof SignInSplatRoute
   '/sign-up/$': typeof SignUpSplatRoute
   '/user-profile/$': typeof UserProfileSplatRoute
+  '/api/ai/creations': typeof ApiAiCreationsRoute
   '/api/ai/debug': typeof ApiAiDebugRoute
   '/api/ai/gameplay': typeof ApiAiGameplayRoute
   '/api/ai/generate': typeof ApiAiGenerateRoute
@@ -254,6 +263,7 @@ export interface FileRouteTypes {
     | '/sign-in/$'
     | '/sign-up/$'
     | '/user-profile/$'
+    | '/api/ai/creations'
     | '/api/ai/debug'
     | '/api/ai/gameplay'
     | '/api/ai/generate'
@@ -281,6 +291,7 @@ export interface FileRouteTypes {
     | '/sign-in/$'
     | '/sign-up/$'
     | '/user-profile/$'
+    | '/api/ai/creations'
     | '/api/ai/debug'
     | '/api/ai/gameplay'
     | '/api/ai/generate'
@@ -308,6 +319,7 @@ export interface FileRouteTypes {
     | '/sign-in/$'
     | '/sign-up/$'
     | '/user-profile/$'
+    | '/api/ai/creations'
     | '/api/ai/debug'
     | '/api/ai/gameplay'
     | '/api/ai/generate'
@@ -336,6 +348,7 @@ export interface RootRouteChildren {
   SignInSplatRoute: typeof SignInSplatRoute
   SignUpSplatRoute: typeof SignUpSplatRoute
   UserProfileSplatRoute: typeof UserProfileSplatRoute
+  ApiAiCreationsRoute: typeof ApiAiCreationsRoute
   ApiAiDebugRoute: typeof ApiAiDebugRoute
   ApiAiGameplayRoute: typeof ApiAiGameplayRoute
   ApiAiGenerateRoute: typeof ApiAiGenerateRoute
@@ -411,6 +424,13 @@ declare module '@tanstack/react-router' {
       path: '/user-profile/$'
       fullPath: '/user-profile/$'
       preLoaderRoute: typeof UserProfileSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/ai/creations': {
+      id: '/api/ai/creations'
+      path: '/api/ai/creations'
+      fullPath: '/api/ai/creations'
+      preLoaderRoute: typeof ApiAiCreationsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/ai/debug': {
@@ -544,6 +564,7 @@ const rootRouteChildren: RootRouteChildren = {
   SignInSplatRoute: SignInSplatRoute,
   SignUpSplatRoute: SignUpSplatRoute,
   UserProfileSplatRoute: UserProfileSplatRoute,
+  ApiAiCreationsRoute: ApiAiCreationsRoute,
   ApiAiDebugRoute: ApiAiDebugRoute,
   ApiAiGameplayRoute: ApiAiGameplayRoute,
   ApiAiGenerateRoute: ApiAiGenerateRoute,

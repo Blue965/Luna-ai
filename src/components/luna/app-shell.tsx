@@ -8,8 +8,10 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  Plus,
   Settings,
   Stethoscope,
+  Wand2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -22,6 +24,7 @@ import { LunaLogo } from "@/components/luna/logo";
 import { UserAvatar } from "@/components/luna/user-avatar";
 import { DashboardView } from "@/components/luna/views/dashboard-view";
 import { MissionView } from "@/components/luna/views/mission-view";
+import { CreationsView } from "@/components/luna/views/creations-view";
 import { AtelierView } from "@/components/luna/views/atelier-view";
 import { CliniqueView } from "@/components/luna/views/clinique-view";
 import { GameplayView } from "@/components/luna/views/gameplay-view";
@@ -32,17 +35,33 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import type { ViewId } from "@/lib/types";
 
-const NAV_ITEMS: Array<{
+interface NavItem {
   id: ViewId;
   label: string;
   icon: React.ComponentType<{ className?: string; size?: number }>;
-}> = [
-  { id: "dashboard", label: "Vue d’ensemble", icon: LayoutDashboard },
-  { id: "mission", label: "Agent Luna", icon: Bot },
-  { id: "atelier", label: "Atelier Luau", icon: Hammer },
-  { id: "clinique", label: "Clinique", icon: Stethoscope },
-  { id: "economie", label: "Gameplay", icon: Gamepad2 },
-  { id: "historique", label: "Historique", icon: History },
+}
+
+const NAV_GROUPS: Array<{ label: string; items: NavItem[] }> = [
+  {
+    label: "Espace de travail",
+    items: [
+      { id: "dashboard", label: "Vue d’ensemble", icon: LayoutDashboard },
+      { id: "mission", label: "Agent Luna", icon: Bot },
+      { id: "creations", label: "Créations visuelles", icon: Wand2 },
+    ],
+  },
+  {
+    label: "Outils",
+    items: [
+      { id: "atelier", label: "Atelier Luau", icon: Hammer },
+      { id: "clinique", label: "Clinique du code", icon: Stethoscope },
+      { id: "economie", label: "Gameplay & économie", icon: Gamepad2 },
+    ],
+  },
+  {
+    label: "Compte",
+    items: [{ id: "historique", label: "Historique", icon: History }],
+  },
 ];
 
 function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
@@ -61,44 +80,58 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
     }
   };
 
+  const go = (next: ViewId) => {
+    setView(next);
+    onNavigate?.();
+  };
+
   return (
     <div className="workspace-sidebar-inner">
       <button
         className="workspace-brand"
-        onClick={() => {
-          setView("dashboard");
-          onNavigate?.();
-        }}
+        onClick={() => go("dashboard")}
         aria-label="Aller au tableau de bord"
       >
         <LunaLogo />
       </button>
 
+      <button
+        className="workspace-new-mission"
+        onClick={() => {
+          useLunaStore.setState({ missionId: null, missionSeed: null });
+          go("mission");
+        }}
+      >
+        <Plus size={16} />
+        Nouvelle mission
+      </button>
+
       <nav aria-label="Navigation principale">
-        <small>CRÉER</small>
-        {NAV_ITEMS.map((item) => (
-          <button
-            key={item.id}
-            onClick={() => {
-              setView(item.id);
-              onNavigate?.();
-            }}
-            className={cn(view === item.id && "active")}
-            aria-current={view === item.id ? "page" : undefined}
-          >
-            <item.icon size={17} />
-            <span>{item.label}</span>
-          </button>
+        {NAV_GROUPS.map((group) => (
+          <div key={group.label} className="workspace-nav-group">
+            <small>{group.label}</small>
+            {group.items.map((item) => (
+              <button
+                key={item.id}
+                onClick={() => go(item.id)}
+                className={cn(view === item.id && "active")}
+                aria-current={view === item.id ? "page" : undefined}
+              >
+                <item.icon size={17} />
+                <span>{item.label}</span>
+              </button>
+            ))}
+          </div>
         ))}
       </nav>
 
       <div className="workspace-sidebar-bottom">
         <button
-          className="workspace-settings"
-          onClick={() => {
-            setView("parametres");
-            onNavigate?.();
-          }}
+          className={cn(
+            "workspace-settings",
+            view === "parametres" && "active",
+          )}
+          onClick={() => go("parametres")}
         >
           <Settings size={17} />
           <span>Paramètres</span>
@@ -143,7 +176,8 @@ export function AppShell() {
     switch (view) {
       case "dashboard":
         return <DashboardView />;
-
+      case "creations":
+        return <CreationsView />;
       case "atelier":
         return <AtelierView />;
       case "clinique":

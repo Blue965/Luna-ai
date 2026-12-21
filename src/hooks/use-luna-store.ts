@@ -1,22 +1,27 @@
-
 /**
  * État global Luna AI : vue courante (SPA), utilisateur, configuration publique.
  * La vue est synchronisée avec le hash d'URL pour permettre le lien direct
  * (ex : #/atelier) tout en restant sur la route unique /.
  */
 import { create } from "zustand";
-import type { AppPublicConfig, UserProfile, ViewId } from "@/lib/types";
+import type { AppPublicConfig, CreationKind, UserProfile, ViewId } from "@/lib/types";
 
 const VALID_HASH_VIEWS: ViewId[] = [
   "landing",
   "dashboard",
   "mission",
+  "creations",
   "atelier",
   "clinique",
   "economie",
   "historique",
   "parametres",
 ];
+
+export interface CreationsSeed {
+  prompt: string;
+  kind: CreationKind;
+}
 
 function viewFromHash(): ViewId | null {
   if (typeof window === "undefined") return null;
@@ -51,6 +56,9 @@ interface LunaStore {
   missionId: string | null;
   missionSeed: string | null;
   setMissionSeed: (seed: string | null) => void;
+  /** Demande préremplie pour l'onglet Créations (miniature ou UGC). */
+  creationsSeed: CreationsSeed | null;
+  setCreationsSeed: (seed: CreationsSeed | null) => void;
   hydrateFromHash: () => void;
 }
 
@@ -64,7 +72,8 @@ export const useLunaStore = create<LunaStore>((set, get) => ({
   },
   user: null,
   setUser: (user) => {
-    if (!user && get().user) set({ missionSeed: null, missionId: null });
+    if (!user && get().user)
+      set({ missionSeed: null, missionId: null, creationsSeed: null });
     set({ user });
     // Déconnexion → retour à la landing.
     if (!user && get().view !== "landing") {
@@ -83,6 +92,8 @@ export const useLunaStore = create<LunaStore>((set, get) => ({
   missionId: null,
   missionSeed: null,
   setMissionSeed: (missionSeed) => set({ missionSeed }),
+  creationsSeed: null,
+  setCreationsSeed: (creationsSeed) => set({ creationsSeed }),
   hydrateFromHash: () => {
     const view = viewFromHash();
     if (view && view !== "landing") {

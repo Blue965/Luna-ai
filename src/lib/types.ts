@@ -15,11 +15,15 @@ export type ViewId =
   | "landing"
   | "dashboard"
   | "mission"
+  | "creations"
   | "atelier"
   | "clinique"
   | "economie"
   | "historique"
   | "parametres";
+
+/** Type de création visuelle (miniature de jeu ou item UGC). */
+export type CreationKind = "thumbnail" | "ugc";
 
 export type AiProviderId = "lovable" | "xkiro" | "groq" | "requesty" | "cohere" | "zai" | "openai" | "anthropic" | "demo";
 
@@ -240,6 +244,18 @@ export interface RobloxGameView {
   visits: number | null;
   updated: string | null;
   iconUrl: string | null;
+}
+
+/** Réponse de POST /api/ai/creations (image générée). */
+export interface CreationResult {
+  id: string;
+  kind: CreationKind;
+  prompt: string;
+  /** Prompt complet envoyé au modèle d'image (réutilisable tel quel). */
+  fullPrompt: string;
+  /** Image encodée en data URL (image/png ou image/jpeg). */
+  image: string;
+  createdAt: string;
 }
 
 export interface GameplayReply {

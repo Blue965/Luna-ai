@@ -53,6 +53,22 @@ export const gameplaySchema = z.object({
 export type GameplayInput = z.infer<typeof gameplaySchema>;
 
 /* ------------------------------------------------------------------ */
+/* Créations visuelles (miniatures & items UGC)                        */
+/* ------------------------------------------------------------------ */
+
+export const creationSchema = z.object({
+  kind: z.enum(["thumbnail", "ugc"]),
+  prompt: z
+    .string()
+    .trim()
+    .min(4, "Décris ta création en quelques mots.")
+    .max(1200, "La description ne peut pas dépasser 1200 caractères.")
+    .regex(SAFE_TEXT),
+  style: z.enum(["auto", "cartoon", "cinematic", "anime", "minimal"]).default("auto"),
+});
+export type CreationInput = z.infer<typeof creationSchema>;
+
+/* ------------------------------------------------------------------ */
 /* Chat Luna (Mission) — outils Roblox Studio + plan d'action          */
 /* ------------------------------------------------------------------ */
 

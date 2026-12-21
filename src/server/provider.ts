@@ -6,7 +6,7 @@
  * conserve une qualité constante pour tous les comptes.
  */
 import type { AiProviderId } from "@/lib/types";
-import { GatewayError, streamChatCompletion } from "@lovable.dev/ai-gateway";
+import { GatewayError, generateImage, streamChatCompletion } from "@lovable.dev/ai-gateway";
 import { reasoningEffort, THINKING_GUIDE, type ThinkingMode } from "@/lib/mission-options";
 
 export interface AiMessage {
@@ -231,6 +231,133 @@ export async function callLuna(
   }
 
   throw new AiGatewayError(502, `Aucun fournisseur IA serveur n'est disponible. ${errors.join(" · ")}`);
+}
+
+/* ------------------------------------------------------------------ */
+/* Créations visuelles (miniatures & items UGC)                        */
+/* ------------------------------------------------------------------ */
+
+export type CreationStyle = "auto" | "cartoon" | "cinematic" | "anime" | "minimal";
+
+const CREATION_STYLE_GUIDE: Record<CreationStyle, string> = {
+  auto: "Direction artistique soignée, couleurs riches et lisibles, rendu 3D haut de gamme.",
+  cartoon: "Style cartoon 3D coloré et expressif, façon gros jeu Roblox, formes rondes et lumineuses.",
+  cinematic: "Rendu 3D cinématique réaliste, éclairage volumétrique dramatique, contraste riche.",
+  anime: "Style anime cel-shaded, lignes nettes, couleurs saturées et éclairage dynamique.",
+  minimal: "Style épuré et minimaliste, formes géométriques nettes, composition aérée.",
+};
+
+/** Construit le prompt final envoyé au générateur d'images. */
+export function buildCreationPrompt(rawPrompt: string, kind: "thumbnail" | "ugc", style: CreationStyle): string {
+  const brief = rawPrompt.replace(/\s+/g, " ").trim();
+  const styleGuide = CREATION_STYLE_GUIDE[style];
+  if (kind === "thumbnail") {
+    return [
+      "Miniature de jeu Roblox professionnelle, format 16:9, pensée pour convertir dans un catalogue de jeux.",
+      `Sujet demandé : ${brief}.`,
+      styleGuide,
+      "Composition dynamique avec un point focal clair, profondeur et action, éclairage cinématographique, détails nets, haute lisibilité même en petite vignette.",
+      "Ne pas inclure de watermark, de capture d'écran terne, de cadre, ni de logo Roblox officiel. Évite tout texte illisible.",
+    ].join(" ");
+  }
+  return [
+    "Rendu produit 3D d'un item UGC (accessoire ou mesh) pour jeu Roblox, format carré 1:1.",
+    `Sujet demandé : ${brief}.`,
+    styleGuide,
+    "Objet unique centré et détouré, présenté sur un fond studio sombre propre avec un léger halo lumineux et une ombre de contact douce.",
+    "Matières et volumes crédibles, reflets soignés, éclairage rim light violet/cyan, aucun personnage, aucun texte, aucun watermark, pas de logo Roblox officiel.",
+  ].join(" ");
+}
+
+const CREATION_MODELS = ["google/gemini-3.1-flash-image", "google/gemini-2.5-flash-image"] as const;
+
+function imageError(error: unknown): AiGatewayError {
+  if (error instanceof AiGatewayError) return error;
+  if (error instanceof GatewayError) {
+    console.error("[Luna AI] Gateway image", error.code, error.httpStatus);
+    if (
+      error.code === "configuration_error" ||
+      error.httpStatus === 500
+    ) {
+      return new AiGatewayError(
+        503,
+        "La génération d'images n'est pas configurée sur ce serveur (clé IA manquante).",
+      );
+    }
+    if (error.code === "authentication_error" || error.httpStatus === 401) {
+      return new AiGatewayError(503, "La clé du service d'images est invalide. Vérifie la configuration Lovable.");
+    }
+    if (error.code === "payment_required") {
+      return new AiGatewayError(402, "Les crédits IA du site sont épuisés. Réessaie plus tard.");
+    }
+    if (error.code === "rate_limited" || error.httpStatus === 429) {
+      return new AiGatewayError(429, "Trop de générations d'images. Réessaie dans quelques instants.");
+    }
+    if (error.code === "timeout") {
+      return new AiGatewayError(504, "La génération d'image a expiré. Réessaie avec une demande plus courte.");
+    }
+    return new AiGatewayError(502, "La génération d'image n'a pas pu aboutir. Réessaie dans un instant.");
+  }
+  console.error("[Luna AI] image", error);
+  return new AiGatewayError(502, "La génération d'image n'a pas pu aboutir. Réessaie dans un instant.");
+}
+
+async function toDataUrl(item: { b64_json?: string; url?: string }): Promise<string | null> {
+  if (item.b64_json) {
+    const raw = item.b64_json.trim();
+    return raw.startsWith("data:") ? raw : `data:image/png;base64,${raw}`;
+  }
+  if (item.url) {
+    if (item.url.startsWith("data:")) return item.url;
+    try {
+      const response = await fetch(item.url, { signal: AbortSignal.timeout(30_000) });
+      if (!response.ok) return null;
+      const type = response.headers.get("content-type")?.split(";")[0] || "image/png";
+      const buffer = Buffer.from(await response.arrayBuffer());
+      return `data:${type};base64,${buffer.toString("base64")}`;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+/**
+ * Génère une miniature ou un item UGC via le gateway d'images Lovable.
+ * Renvoie l'image finale encodée en data URL, prête à afficher et télécharger.
+ */
+export async function generateCreationImage(
+  rawPrompt: string,
+  kind: "thumbnail" | "ugc",
+  style: CreationStyle,
+): Promise<{ image: string; fullPrompt: string }> {
+  const fullPrompt = buildCreationPrompt(rawPrompt, kind, style);
+  if (!process.env.LOVABLE_API_KEY) {
+    throw new AiGatewayError(503, "La génération d'images n'est pas configurée sur ce serveur (LOVABLE_API_KEY manquante).");
+  }
+  const aspect_ratio = kind === "thumbnail" ? "16:9" : "1:1";
+  let lastError: unknown = null;
+  for (const model of CREATION_MODELS) {
+    try {
+      const data = await generateImage({
+        model,
+        prompt: fullPrompt,
+        modalities: ["text", "image"],
+        image_config: { aspect_ratio },
+      });
+      const first = data?.data?.[0];
+      const image = first ? await toDataUrl(first) : null;
+      if (image) return { image, fullPrompt };
+      lastError = new AiGatewayError(502, "Le modèle d'image n'a renvoyé aucune image.");
+    } catch (error) {
+      lastError = error;
+      if (
+        error instanceof GatewayError &&
+        ["configuration_error", "authentication_error", "payment_required", "rate_limited"].includes(error.code)
+      ) break;
+    }
+  }
+  throw imageError(lastError);
 }
 
 /* ------------------------------------------------------------------ */

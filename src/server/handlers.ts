@@ -8,13 +8,13 @@ import { sqlDb as supabaseAdmin } from "@/integrations/neon/query-adapter";
 import { jsonError, readJsonBody, requireUser, sanitizeUserContent } from "@/server/api-utils";
 import { loadUser, type LunaUser } from "@/server/auth";
 import {
-  debugSchema, gameplaySchema, generateSchema, missionPlanActionSchema, missionSchema,
+  creationSchema, debugSchema, gameplaySchema, generateSchema, missionPlanActionSchema, missionSchema,
   preferencesSchema, profileUpdateSchema,
   studioConnectionActionSchema, firstIssueMessage,
 } from "@/lib/validation";
 import { AI_RATE_LIMIT, rateLimit } from "@/server/rate-limit";
 import { getSystemPrompt } from "@/server/prompts";
-import { AiGatewayError, callLuna, extractJsonObject, type AiMessage } from "@/server/provider";
+import { AiGatewayError, callLuna, extractJsonObject, generateCreationImage, type AiMessage } from "@/server/provider";
 import { runMissionTurn, appendNewPlanMarkers } from "@/server/mission-agent";
 import { cleanHistory, conversationPlans } from "@/server/mission-serialize";
 import { listMissionActivities } from "@/server/mission-activities";
@@ -26,7 +26,7 @@ import {
 import { buildStudioPluginSource } from "@/server/studio-plugin-source";
 import { parsePreferences } from "@/server/preferences";
 import type {
-  AppPublicConfig, AssistantType, ConversationDetail, ConversationSummary, DiagnosisResult,
+  AppPublicConfig, AssistantType, ConversationDetail, ConversationSummary, CreationResult, DiagnosisResult,
   GameplayReply, GenerationResult, MissionChatResponse, MissionHistory, ScriptLevel,
   StudioConnectionStatus, UserProfile, UserStats,
 } from "@/lib/types";
@@ -184,6 +184,31 @@ export async function gameplay(request: Request): Promise<Response> {
   }
   const reply: GameplayReply = { conversationId, reply: ai.content, provider: ai.provider, demo: ai.demo };
   return Response.json(reply);
+}
+
+/* ------------------------------ Créations visuelles ----------------- */
+export async function creation(request: Request): Promise<Response> {
+  const auth = await requireUser(request);
+  if ("response" in auth) return auth.response;
+  const user = auth.user;
+  const parsed = await readJsonBody(request, creationSchema);
+  if ("response" in parsed) return parsed.response;
+  const input = parsed.data;
+  const rl = limited(`creations:${user.id}`, "créations visuelles"); if (rl) return rl;
+  const prompt = sanitizeUserContent(input.prompt);
+  let generated: { image: string; fullPrompt: string };
+  try {
+    generated = await generateCreationImage(prompt, input.kind, input.style);
+  } catch (e) { return aiError(e); }
+  const result: CreationResult = {
+    id: crypto.randomUUID(),
+    kind: input.kind,
+    prompt,
+    fullPrompt: generated.fullPrompt,
+    image: generated.image,
+    createdAt: now(),
+  };
+  return Response.json(result, { headers: { "Cache-Control": "private, no-store" } });
 }
 
 /* ------------------------------ Mission ----------------------------- */

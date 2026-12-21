@@ -12,10 +12,18 @@ import type { AppPublicConfig, UserProfile } from "@/lib/types";
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "Luna AI — L'assistant IA pour Roblox Studio" },
-      { name: "description", content: "Génère du Luau sécurisé, corrige tes bugs et construis des mécaniques de gameplay plus intelligentes pour Roblox Studio." },
-      { property: "og:title", content: "Luna AI — Code plus vite. Crée sans limites." },
-      { property: "og:description", content: "L'assistant IA conçu pour Roblox Studio : génération Luau sécurisée, débogage intelligent et conception de gameplay." },
+      { title: "Luna AI — L'IA de création pour Roblox Studio" },
+      {
+        name: "description",
+        content:
+          "Décris ton idée : Luna AI écrit le Luau, construit ton jeu dans Roblox Studio, génère tes miniatures, tes items UGC et exporte ton place en .rbxlx.",
+      },
+      { property: "og:title", content: "Luna AI — Ton studio Roblox, augmenté par l'IA." },
+      {
+        property: "og:description",
+        content:
+          "Agent IA pour Roblox Studio : scripts Luau, plans d'action, plugin Studio, miniatures de jeux, items UGC et export .rbxlx.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -52,7 +60,8 @@ function Home() {
           setUser(profile);
           const state = useLunaStore.getState();
           state.setAuthDialogOpen(false);
-          if (state.view === "landing") state.setView("mission");
+          if (state.view === "landing")
+            state.setView(state.creationsSeed ? "creations" : "mission");
         } else if (response.status === 401) setUser(null);
       } catch {
         // réseau : on garde l'état actuel
