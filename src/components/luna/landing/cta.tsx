@@ -1,56 +1,69 @@
 import { Link } from "@tanstack/react-router";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, Check, Layers3, Play } from "lucide-react";
 import { LunaLogo } from "../logo";
 import { useLunaStore } from "@/hooks/use-luna-store";
 
 export function HowItWorks() {
   const open = useLunaStore((s) => s.setAuthDialogOpen);
+
   return (
-    <section id="comment-ca-marche" className="launch-guide luna-width">
-      <div>
-        <h2>
-          Ta première mission<span>.</span>
-        </h2>
-        <button className="launch-button" onClick={() => open(true)}>
-          Ouvrir Luna <ArrowRight size={16} />
-        </button>
-      </div>
-      <ol>
-        {[
-          [
-            "Décris ton idée",
-            "Indique ce que le joueur doit pouvoir faire, par exemple franchir un portail pour rejoindre une nouvelle zone.",
-          ],
-          [
-            "Valide le plan",
-            "Lis les étapes proposées par Luna et demande des ajustements avant de lancer la création.",
-          ],
-          [
-            "Passe dans Studio",
-            "Suis la mission, récupère les scripts ou l’export du jeu, puis teste ta création.",
-          ],
-        ].map(([title, detail], i) => (
-          <li key={title}>
-            <span>0{i + 1}</span>
-            <div>
-              <h3>{title}</h3>
-              <p>{detail}</p>
+    <>
+      <section id="pipeline" className="luna-pipeline luna-width">
+        <div className="pipeline-copy">
+          <span>Le pipeline Luna</span>
+          <h2>Une mission claire.<br />Quatre résultats réels.</h2>
+          <p>
+            Luna garde le contexte, vérifie chaque étape et te montre exactement
+            ce qu’elle crée dans Studio.
+          </p>
+          <button onClick={() => open(true)}>
+            Lancer une mission <ArrowRight size={16} />
+          </button>
+        </div>
+
+        <div className="pipeline-stack">
+          {[
+            ["01", "Comprendre", "Objectif, contraintes, style et architecture."],
+            ["02", "Planifier", "Étapes concrètes, limites et vérifications."],
+            ["03", "Construire", "Scripts, interface, monde et effets."],
+            ["04", "Livrer", "Test, bilan et fichier Roblox prêt à ouvrir."],
+          ].map(([number, title, text]) => (
+            <div key={number}>
+              <span>{number}</span>
+              <div><strong>{title}</strong><p>{text}</p></div>
+              <Check size={16} />
             </div>
-          </li>
-        ))}
-      </ol>
-    </section>
+          ))}
+        </div>
+      </section>
+
+      <section id="comment-ca-marche" className="luna-final-cta luna-width">
+        <div>
+          <span>Prêt à construire ?</span>
+          <h2>Ton prochain monde commence maintenant.</h2>
+          <p>Décris une idée. Luna transforme l’intention en expérience Roblox.</p>
+        </div>
+        <button onClick={() => open(true)}>
+          <Play size={16} fill="currentColor" />
+          Créer avec Luna
+          <ArrowRight size={16} />
+        </button>
+        <Layers3 className="cta-watermark" size={220} />
+      </section>
+    </>
   );
 }
 
 export function LandingFooter() {
   return (
-    <footer className="launch-footer">
+    <footer className="luna-footer">
       <div className="luna-width">
         <LunaLogo />
-        <p>Luna AI est un outil indépendant pour Roblox Studio.</p>
-        <Link to="/privacy">Confidentialité</Link>
-        <Link to="/terms">Conditions</Link>
+        <p>Le copilote créatif pour Roblox Studio.</p>
+        <nav>
+          <Link to="/privacy">Confidentialité</Link>
+          <Link to="/terms">Conditions</Link>
+        </nav>
       </div>
     </footer>
   );

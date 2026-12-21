@@ -1,63 +1,54 @@
-import { useState } from "react";
-import { ArrowUpRight, Code2, Bug, Gamepad2 } from "lucide-react";
+import { ArrowUpRight, Box, Braces, Sparkles, Workflow } from "lucide-react";
 
-const tools = [
+const CAPABILITIES = [
   {
-    name: "Atelier Luau",
-    icon: Code2,
-    summary: "Du brief au script.",
-    detail:
-      "Décris une mécanique pour obtenir son script, son emplacement dans Studio et une explication du code.",
-    sample: "« Crée un checkpoint qui sauvegarde la progression. »",
+    icon: Workflow,
+    number: "01",
+    title: "Planifie avant d’agir",
+    text: "Luna décompose la demande, révèle les dépendances et attend ton accord avant toute modification.",
   },
   {
-    name: "Clinique du code",
-    icon: Bug,
-    summary: "De l’erreur au correctif.",
-    detail:
-      "Colle ton script et le message de l’Output. Luna identifie la cause probable et te propose une correction ciblée.",
-    sample: "« Pourquoi mon checkpoint se déclenche deux fois ? »",
+    icon: Braces,
+    number: "02",
+    title: "Écrit du Luau réel",
+    text: "Architecture serveur/client, sécurité, DataStore, UI, états de jeu et gestion des erreurs.",
   },
   {
-    name: "Architecte gameplay",
-    icon: Gamepad2,
-    summary: "De la règle au jeu.",
-    detail:
-      "Règle les courbes de progression, le prix des objets et les récompenses pour construire ton économie.",
-    sample: "« Équilibre les récompenses des dix premiers niveaux. »",
+    icon: Box,
+    number: "03",
+    title: "Construit le monde",
+    text: "Primitives, modèles, matériaux, rotations, VFX et composition 3D directement dans Studio.",
+  },
+  {
+    icon: Sparkles,
+    number: "04",
+    title: "Livre une expérience",
+    text: "Une boucle jouable, des scripts cohérents et un fichier .rbxlx prêt à ouvrir.",
   },
 ];
 
 export function Features() {
-  const [selected, setSelected] = useState<number | null>(null);
   return (
-    <section id="fonctionnalites" className="launch-tools luna-width">
-      <h2>
-        Ta boîte à outils<span>.</span>
-      </h2>
-      <div className="tool-grid">
-        {tools.map((tool, i) => (
-          <article key={tool.name} className="launch-tool" data-tone={i}>
-            <button
-              aria-expanded={selected === i}
-              aria-controls={`tool-panel-${i}`}
-              onClick={() => setSelected(selected === i ? null : i)}
-            >
-              <span className="tool-symbol">
-                <tool.icon size={22} />
-              </span>
-              <ArrowUpRight className="tool-arrow" size={18} />
-              <strong>{tool.name}</strong>
-              <span>{tool.summary}</span>
-            </button>
-            <div
-              hidden={selected !== i}
-              id={`tool-panel-${i}`}
-              className="tool-detail"
-            >
-              <p>{tool.detail}</p>
-              <p>{tool.sample}</p>
+    <section id="fonctionnalites" className="luna-capabilities luna-width">
+      <div className="luna-section-heading">
+        <span>Un agent, tout le pipeline</span>
+        <h2>Tu décris. Luna construit.</h2>
+        <p>
+          Pas une simple fenêtre de chat. Une équipe créative spécialisée qui sait
+          passer de la demande à un résultat Roblox vérifiable.
+        </p>
+      </div>
+
+      <div className="luna-capability-grid">
+        {CAPABILITIES.map((item) => (
+          <article key={item.number}>
+            <div className="capability-top">
+              <span>{item.number}</span>
+              <item.icon size={19} />
             </div>
+            <h3>{item.title}</h3>
+            <p>{item.text}</p>
+            <ArrowUpRight size={17} />
           </article>
         ))}
       </div>

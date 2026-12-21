@@ -5,7 +5,7 @@ import { HowItWorks, LandingFooter } from "./cta";
 
 export function LandingPage() {
   return (
-    <div className="launch-site">
+    <div className="luna-public-site">
       <LandingNav />
       <main>
         <Hero />
