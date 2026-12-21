@@ -5,6 +5,7 @@
 import { sqlDb as supabaseAdmin } from "@/integrations/neon/query-adapter";
 import type { AiMessage } from "@/server/provider";
 import type { ActionPlanView, PlanStatus, PlanStep } from "@/lib/types";
+import { stripMissionMarkers } from "@/lib/mission-questions";
 
 const PLAN_MARKER_REGEX = /\[\[(?:PLAN|GAME):[a-z0-9-]+\]\]/gi;
 
@@ -46,7 +47,7 @@ export function cleanHistory(messages: Array<{ role: string; content: string }>)
     .reverse() // (ils sont souvent chargés desc) → ordre chronologique
     .map((m) => ({
       role: m.role === "assistant" ? ("assistant" as const) : ("user" as const),
-      content: m.content.replace(PLAN_MARKER_REGEX, "").trim(),
+      content: stripMissionMarkers(m.content).trim(),
     }))
     .filter((m) => m.content.length > 0);
 }

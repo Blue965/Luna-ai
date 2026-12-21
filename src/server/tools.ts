@@ -21,6 +21,7 @@ import { createObjectsSchema, executeLuauSchema, insertScriptsSchema, multiEditS
 import { finishMissionActivity, startMissionActivity } from "@/server/mission-activities";
 import { gameExportSpecSchema } from "@/lib/game-export";
 import { createGameExport } from "@/server/game-exports";
+import { createQuestionnaire } from "@/lib/mission-questions";
 
 export interface ToolContext {
   userId: string;
@@ -62,6 +63,7 @@ function runningLabel(tool: string, args: Record<string, unknown>): string {
     studio_creer_objets: "Création groupée d’objets 3D dans Studio…",
     studio_execute_luau: "En attente de la confirmation dans Studio…",
     propose_plan: "Création du plan d’action…",
+    poser_questions: "Préparation des questions…",
     maj_etape: "Mise à jour du plan…",
     terminer_plan: "Clôture du plan…",
     creer_fichier_jeu: "Création du fichier de jeu .rbxlx…",
@@ -408,6 +410,35 @@ async function toolTerminerPlan(args: Record<string, unknown>, ctx: ToolContext)
 }
 
 /* ------------------------------------------------------------------ */
+/* Outil : poser_questions (questionnaire à cocher)                    */
+/* ------------------------------------------------------------------ */
+
+async function toolPoserQuestions(args: Record<string, unknown>): Promise<ToolOutcome> {
+  const result = createQuestionnaire(args);
+  if ("error" in result) {
+    return {
+      ok: false,
+      isError: true,
+      label: "Questions non préparées",
+      detail: result.error,
+      data: { succes: false, erreur: result.error },
+    };
+  }
+  const { questionnaire } = result;
+  return {
+    ok: true,
+    label: `Questions préparées (${questionnaire.questions.length})`,
+    detail: questionnaire.title,
+    data: {
+      succes: true,
+      questionnaire,
+      consigne:
+        "Questionnaire affiché à l'utilisateur. N'appelle aucun autre outil et n'exécute rien pour l'instant : termine ton tour par une réponse courte (1 à 2 phrases) qui invite l'utilisateur à cocher ses réponses.",
+    },
+  };
+}
+
+/* ------------------------------------------------------------------ */
 /* Répartiteur principal                                               */
 /* ------------------------------------------------------------------ */
 
@@ -526,6 +557,9 @@ export async function executeMissionTool(
       break;
     case "propose_plan":
       outcome = await toolProposePlan(args, ctx);
+      break;
+    case "poser_questions":
+      outcome = await toolPoserQuestions(args);
       break;
     case "maj_etape":
       outcome = await toolMajEtape(args, ctx);

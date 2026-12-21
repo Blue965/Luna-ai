@@ -25,6 +25,7 @@ import { UserAvatar } from "@/components/luna/user-avatar";
 import { LunaMark } from "@/components/luna/logo";
 import { LuauEditor } from "@/components/luna/luau-highlighter";
 import { MarkdownContent } from "@/components/luna/markdown-content";
+import { displayUserContent, stripMissionMarkers } from "@/lib/mission-questions";
 import { useLunaStore } from "@/hooks/use-luna-store";
 import type { AssistantType, ConversationDetail, ConversationSummary } from "@/lib/types";
 
@@ -116,16 +117,15 @@ export function HistoriqueView() {
     }
   };
 
-  /** Retire les marqueurs [[PLAN:id]] — ils ne sont rendus que dans le Chat Luna. */
-  const stripPlanMarkers = (content: string) =>
-    content.replace(/\[\[(?:PLAN|GAME):[a-z0-9-]+\]\]/gi, "").trim();
+  /** Retire les marqueurs internes — ils ne sont rendus que dans le Chat Luna. */
+  const stripPlanMarkers = (content: string) => stripMissionMarkers(content);
 
   const renderMessage = (content: string, role: "user" | "assistant", metaAssistant: AssistantType) => {
     if (role === "user") {
       return (
         <div key={content.slice(0, 24) + role} className="flex justify-end">
           <div className="max-w-[85%] rounded-xl rounded-br-sm border border-violet-500/25 bg-violet-600/15 px-4 py-2.5 text-[13.5px] leading-relaxed text-zinc-100 whitespace-pre-wrap break-words">
-            {content}
+            {displayUserContent(content)}
           </div>
         </div>
       );
@@ -276,7 +276,7 @@ export function HistoriqueView() {
                 message.role === "user" ? (
                   <div key={message.id} className="flex justify-end gap-3">
                     <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-xl rounded-br-sm border border-violet-500/25 bg-violet-600/15 px-4 py-2.5 text-[13.5px] leading-relaxed text-zinc-100">
-                      {message.content}
+                      {displayUserContent(message.content)}
                     </div>
                     <UserAvatar username={user?.username ?? "?"} avatarUrl={user?.avatarUrl} size={30} />
                   </div>

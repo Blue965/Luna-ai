@@ -16,6 +16,7 @@ import { getSystemPrompt } from "@/server/prompts";
 import type { AiProviderId, MissionActivity } from "@/lib/types";
 import { executeMissionTool, getAliveForUser, type ToolContext } from "@/server/tools";
 import { needsPlanProposal, type ThinkingMode } from "@/lib/mission-options";
+import { parseQuestionnaire, type MissionQuestionnaire } from "@/lib/mission-questions";
 
 const MAX_ITERATIONS = 30;
 const MAX_TOOL_RESULT_CHARS = 6000;
@@ -75,6 +76,8 @@ export interface MissionTurnInput {
   /** Modèle intégré choisi dans les préférences. */
   builtinModel?: string;
   thinkingMode?: ThinkingMode;
+  /** Mode Questions : Luna prépare un questionnaire avant d'agir. */
+  questionMode?: boolean;
   /** Verified acceptance from the plan handler, not a client option. */
   acceptedPlan?: boolean;
 }
@@ -82,6 +85,8 @@ export interface MissionTurnInput {
 export interface MissionTurnOutput {
   reply: string;
   activity: MissionActivity[];
+  /** Questionnaires posés pendant ce tour (marqueurs persistés par le handler). */
+  questionnaires: MissionQuestionnaire[];
   provider: AiProviderId;
   demo: boolean;
 }
@@ -103,6 +108,7 @@ export async function runMissionTurn(
 ): Promise<MissionTurnOutput> {
   const ctx: ToolContext = { userId: input.userId, conversationId: input.conversationId };
   const activity: MissionActivity[] = [];
+  const questionnaires: MissionQuestionnaire[] = [];
 
   // Contexte dynamique : l'état du plugin Studio est injecté à chaque tour.
   const connection = await getAliveForUser(input.userId);
@@ -113,8 +119,12 @@ export async function runMissionTurn(
 
   // Rappel déterministe pour les demandes de création/modification : le
   // premier outil DOIT être propose_plan (les modèles l'oublient parfois).
-  const planHint = needsPlanProposal(input.userMessage, input.acceptedPlan === true)
-    ? "RAPPEL OBLIGATOIRE : cette demande implique de créer ou modifier quelque chose → ton PREMIER appel d'outil doit être propose_plan, AVANT de répondre. Ne rédige jamais le plan en markdown."
+  // En mode Questions, Luna doit d'abord poser son questionnaire.
+  const questionHint = input.questionMode === true
+    ? "MODE QUESTIONS ACTIF : ton PREMIER appel d'outil doit être poser_questions (1 à 4 questions à choix, avec des options concrètes adaptées à la demande). Ne propose pas de plan et n'exécute rien avant que l'utilisateur ait coché ses réponses."
+    : "";
+  const planHint = input.questionMode !== true && needsPlanProposal(input.userMessage, input.acceptedPlan === true)
+    ? "RAPPEL OBLIGATOIRE : cette demande implique de créer ou modifier quelque chose → ton PREMIER appel d'outil doit être propose_plan (ou poser_questions si des précisions indispensables manquent), AVANT de répondre. Ne rédige jamais le plan en markdown."
     : "";
 
   const skillContext = [
@@ -127,7 +137,7 @@ export async function runMissionTurn(
     ...input.history,
     {
       role: "user",
-      content: `${input.userMessage}\n\n[Contexte serveur] ${studioContext} ${dateContext}${planHint ? ` ${planHint}` : ""}`,
+      content: `${input.userMessage}\n\n[Contexte serveur] ${studioContext} ${dateContext}${questionHint ? ` ${questionHint}` : ""}${planHint ? ` ${planHint}` : ""}`,
     },
   ];
 
@@ -192,6 +202,12 @@ export async function runMissionTurn(
       }
     }
 
+    // Un questionnaire attend une réponse : ne rien exécuter de plus ce tour.
+    if (questionnaires.length > 0 && parsed?.action === "outil") {
+      reply = "Réponds d'abord aux questions ci-dessous : je poursuis ensuite avec toi.";
+      break;
+    }
+
     // Appel d'outil : exécution réelle + réinjection du résultat.
     if (parsed?.action === "outil" && typeof parsed.outil === "string") {
       const { outcome, activity: act } = await executeMissionTool(
@@ -201,6 +217,10 @@ export async function runMissionTurn(
       );
       activity.push(act);
       callbacks.onActivity?.(act);
+      if (parsed.outil === "poser_questions" && outcome.ok && outcome.data && typeof outcome.data === "object" && "questionnaire" in outcome.data) {
+        const questionnaire = parseQuestionnaire((outcome.data as { questionnaire?: unknown }).questionnaire);
+        if (questionnaire) questionnaires.push(questionnaire);
+      }
       messages.push({ role: "assistant", content: aiResult.content.slice(0, 4000) });
       messages.push({
         role: "user",
@@ -239,7 +259,7 @@ export async function runMissionTurn(
     reply = "Je n'ai pas pu terminer cette demande (trop d'étapes). Reformule ou découpe-la en plusieurs messages.";
   }
 
-  return { reply, activity, provider, demo };
+  return { reply, activity, questionnaires, provider, demo };
 }
 
 /* ------------------------------------------------------------------ */

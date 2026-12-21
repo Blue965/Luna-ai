@@ -72,8 +72,26 @@ export type CreationInput = z.infer<typeof creationSchema>;
 /* Chat Luna (Mission) — outils Roblox Studio + plan d'action          */
 /* ------------------------------------------------------------------ */
 
+export const missionAnswersSchema = z.object({
+  questionnaireId: z.string().trim().min(1).max(80),
+  answers: z
+    .array(
+      z.object({
+        questionId: z.string().trim().min(1).max(16),
+        selected: z.array(z.number().int().min(0).max(4)).max(5),
+        other: z.string().trim().max(160).optional(),
+      }),
+    )
+    .min(1)
+    .max(4),
+});
+
 export const missionSchema = z.object({
   thinkingMode: z.enum(["standard", "thinking"]).default("standard"),
+  /** Mode Questions : Luna prépare un questionnaire à cocher avant d'agir. */
+  questionMode: z.boolean().default(false),
+  /** Réponses cochées à un questionnaire posé par Luna. */
+  answers: missionAnswersSchema.optional(),
   message: z
     .string()
     .trim()

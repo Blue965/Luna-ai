@@ -3243,14 +3243,24 @@
   }
 }
 
+@media (max-width: 520px) {
+  .mwx-mode-btn {
+    padding: 0 8px;
+    gap: 0;
+  }
+  .mwx-mode-btn .mwx-mode-label {
+    display: none;
+  }
+}
+
 @media (max-width: 420px) {
   .mw-title > div > span {
     display: none;
   }
   .mwx-mode-btn {
-    padding: 0 9px;
+    padding: 0 7px;
   }
   .mwx-model button {
-    max-width: 104px;
+    max-width: 92px;
   }
 }

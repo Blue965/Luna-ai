@@ -16,6 +16,7 @@ import { AI_RATE_LIMIT, rateLimit } from "@/server/rate-limit";
 import { getSystemPrompt } from "@/server/prompts";
 import { AiGatewayError, callLuna, extractJsonObject, generateCreationImage, type AiMessage } from "@/server/provider";
 import { runMissionTurn, appendNewPlanMarkers } from "@/server/mission-agent";
+import { displayUserContent, encodeAnswersMarker, encodeQuestionnaireMarker, extractAnswerPayloads, parseAnswers } from "@/lib/mission-questions";
 import { cleanHistory, conversationPlans } from "@/server/mission-serialize";
 import type { MissionStreamEvent } from "@/lib/mission-stream";
 import { listMissionActivities } from "@/server/mission-activities";
@@ -288,7 +289,11 @@ export async function missionGet(request: Request): Promise<Response> {
 }
 
 async function completeTurn(conversationId: string, turnStart: Date, turn: Awaited<ReturnType<typeof runMissionTurn>>, closeRunning: boolean): Promise<MissionChatResponse> {
-  let reply = await appendNewPlanMarkers(conversationId, turn.reply, turnStart);
+  let reply = turn.reply;
+  for (const questionnaire of turn.questionnaires) {
+    reply += `\n\n${encodeQuestionnaireMarker(questionnaire)}`;
+  }
+  reply = await appendNewPlanMarkers(conversationId, reply, turnStart);
   reply = await appendNewGameMarkers(conversationId, reply, turnStart);
   await addMessages(conversationId, [{ role: "assistant", content: reply }]);
   if (closeRunning) {
@@ -324,7 +329,12 @@ export async function missionPost(request: Request): Promise<Response> {
   if ("response" in parsed) return parsed.response;
   const input = parsed.data;
   const rl = limited(`mission:${user.id}`, "messages"); if (rl) return rl;
-  const message = sanitizeUserContent(input.message);
+  const rawMessage = sanitizeUserContent(input.message);
+  const answers = input.answers ? parseAnswers(input.answers) : null;
+  const message = answers ? `${encodeAnswersMarker(answers)}\n${rawMessage}` : rawMessage;
+  const answeredQuestions = answers != null || extractAnswerPayloads(rawMessage).length > 0;
+  const userMessage = displayUserContent(message) || displayUserContent(rawMessage) || rawMessage;
+  const questionMode = input.questionMode === true && !answeredQuestions;
   let conversationId: string;
   let history: AiMessage[] = [];
   if (input.conversationId) {
@@ -333,7 +343,7 @@ export async function missionPost(request: Request): Promise<Response> {
     conversationId = conv.id;
     history = cleanHistory(await lastMessages(conv.id, 14));
   } else {
-    conversationId = await createConversation(user.id, "mission", message.slice(0, 60) + (message.length > 60 ? "…" : ""), null, []);
+    conversationId = await createConversation(user.id, "mission", userMessage.slice(0, 60) + (userMessage.length > 60 ? "…" : ""), null, []);
   }
   await addMessages(conversationId, [{ role: "user", content: message }]);
   const turnStart = new Date();
@@ -341,7 +351,7 @@ export async function missionPost(request: Request): Promise<Response> {
   if (!wantsMissionStream(request)) {
     let turn;
     try {
-      turn = await runMissionTurn({ userId: user.id, conversationId, history, userMessage: message, thinkingMode: input.thinkingMode, builtinModel });
+      turn = await runMissionTurn({ userId: user.id, conversationId, history, userMessage, thinkingMode: input.thinkingMode, questionMode, builtinModel });
     } catch (e) { return aiError(e); }
     return finishTurn(conversationId, turnStart, turn, false);
   }
@@ -350,7 +360,7 @@ export async function missionPost(request: Request): Promise<Response> {
     let turn;
     try {
       turn = await runMissionTurn(
-        { userId: user.id, conversationId, history, userMessage: message, thinkingMode: input.thinkingMode, builtinModel },
+        { userId: user.id, conversationId, history, userMessage, thinkingMode: input.thinkingMode, questionMode, builtinModel },
         {
           onDelta: (text) => send({ type: "delta", text }),
           onActivity: (activity) => send({ type: "activity", activity }),

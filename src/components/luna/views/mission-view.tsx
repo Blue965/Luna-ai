@@ -17,6 +17,7 @@ import {
   CircleAlert,
   CircleCheck,
   Gamepad2,
+  ListChecks,
   Loader2,
   ShieldCheck,
   Sparkles,
@@ -31,6 +32,7 @@ import { MarkdownContent } from "@/components/luna/markdown-content";
 import { DemoBadge } from "@/components/luna/demo-badge";
 import { ModelIndicator } from "@/components/luna/model-indicator";
 import { PlanCard } from "@/components/luna/plan-card";
+import { QuestionnaireCard } from "@/components/luna/questionnaire-card";
 import { StudioDialog } from "@/components/luna/studio-dialog";
 import { GameExportCard } from "@/components/luna/game-export-card";
 import { useLunaStore } from "@/hooks/use-luna-store";
@@ -38,6 +40,15 @@ import { toast } from "sonner";
 import { useStepSounds } from "@/hooks/use-step-sounds";
 import { changedStepSounds } from "@/lib/plan-sound-events";
 import type { ThinkingMode } from "@/lib/mission-options";
+import {
+  decodeQuestionnaireMarker,
+  displayUserContent,
+  encodeAnswersMarker,
+  extractAnswerPayloads,
+  formatAnswersText,
+  type MissionAnswers,
+  type MissionQuestionnaire,
+} from "@/lib/mission-questions";
 import type {
   ActionPlanView,
   GameExportView,
@@ -56,7 +67,7 @@ interface MissionEntry {
   streaming?: boolean;
 }
 
-const MESSAGE_MARKER_REGEX = /\[\[(PLAN|GAME):([a-z0-9-]+)\]\]/gi;
+const MESSAGE_MARKER_REGEX = /\[\[(PLAN|GAME|QUESTIONS):([^\]]+)\]\]/gi;
 
 const LAUNCHES: Array<{
   icon: React.ComponentType<{ className?: string; size?: number }>;
@@ -137,6 +148,7 @@ export function MissionView({ onMenu }: { onMenu: () => void }) {
   const [liveActivity, setLiveActivity] = useState<MissionActivity[]>([]);
   const activitySinceRef = useRef<string | null>(null);
   const [thinkingMode, setThinkingMode] = useState<ThinkingMode>("standard");
+  const [questionMode, setQuestionMode] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(true);
   const plansRef = useRef<Record<string, ActionPlanView>>({});
   const { play, unlock } = useStepSounds(soundEnabled);
@@ -148,6 +160,7 @@ export function MissionView({ onMenu }: { onMenu: () => void }) {
           ? "thinking"
           : "standard",
       );
+      setQuestionMode(localStorage.getItem("luna-questions") === "on");
     } catch {
       /* Preferences are optional when storage is blocked. */
     }
@@ -472,7 +485,7 @@ export function MissionView({ onMenu }: { onMenu: () => void }) {
   /* -------------------- Envoi d'un message -------------------- */
 
   const send = useCallback(
-    async (rawMessage: string) => {
+    async (rawMessage: string, options?: { answers?: MissionAnswers }) => {
       const message = rawMessage.trim();
       if (!message || busy || loadingHistory) return;
       unlock();
@@ -489,6 +502,7 @@ export function MissionView({ onMenu }: { onMenu: () => void }) {
 
       scrollToEnd();
       let responded = false;
+      const wireMessage = displayUserContent(message);
 
       try {
         const response = await apiFetch("/api/ai/mission", {
@@ -498,8 +512,10 @@ export function MissionView({ onMenu }: { onMenu: () => void }) {
             Accept: "text/event-stream",
           },
           body: JSON.stringify({
-            message,
+            message: wireMessage,
             thinkingMode,
+            questionMode,
+            answers: options?.answers,
             conversationId: conversationIdRef.current ?? undefined,
           }),
         });
@@ -510,7 +526,7 @@ export function MissionView({ onMenu }: { onMenu: () => void }) {
           } | null;
           toast.error(data?.error ?? "Luna n'a pas répondu. Réessaie.");
           setEntries((prev) => prev.filter((e) => e.id !== localId));
-          setInput(message);
+          setInput(displayUserContent(message));
           return;
         }
         await consumeTurn(response, streamId);
@@ -527,7 +543,7 @@ export function MissionView({ onMenu }: { onMenu: () => void }) {
           setEntries((prev) =>
             prev.filter((e) => e.id !== localId && e.id !== streamId),
           );
-          setInput(message);
+          setInput(displayUserContent(message));
         }
       } finally {
         setBusy(false);
@@ -540,6 +556,7 @@ export function MissionView({ onMenu }: { onMenu: () => void }) {
       consumeTurn,
       loadingHistory,
       pollPlans,
+      questionMode,
       scrollToEnd,
       thinkingMode,
       unlock,
@@ -656,6 +673,14 @@ export function MissionView({ onMenu }: { onMenu: () => void }) {
     [busy, consumeTurn, scrollToEnd, thinkingMode],
   );
 
+  const submitAnswers = useCallback(
+    (questionnaire: MissionQuestionnaire, answers: MissionAnswers) => {
+      const message = `${encodeAnswersMarker(answers)}\n${formatAnswersText(questionnaire, answers)}`;
+      void send(message, { answers });
+    },
+    [send],
+  );
+
   const resetConversation = () => {
     pollVersion.current++;
     useLunaStore.setState({ missionId: null });
@@ -674,6 +699,9 @@ export function MissionView({ onMenu }: { onMenu: () => void }) {
 
   const renderAssistantContent = (content: string) => {
     const parts = content.split(MESSAGE_MARKER_REGEX);
+    const answerPayloads = entries.flatMap((entry) =>
+      entry.role === "user" ? extractAnswerPayloads(entry.content) : [],
+    );
     const rendered: React.ReactNode[] = [];
     for (let index = 0; index < parts.length;) {
       const text = parts[index];
@@ -704,6 +732,22 @@ export function MissionView({ onMenu }: { onMenu: () => void }) {
               />
             </div>,
           );
+      } else if (markerType.toUpperCase() === "QUESTIONS") {
+        const questionnaire = decodeQuestionnaireMarker(markerId);
+        if (questionnaire) {
+          const answers = answerPayloads.find(
+            (payload) => payload.questionnaireId === questionnaire.id,
+          );
+          rendered.push(
+            <QuestionnaireCard
+              key={`questions-${markerId}`}
+              questionnaire={questionnaire}
+              answers={answers}
+              disabled={busy || loadingHistory}
+              onSubmit={(payload) => submitAnswers(questionnaire, payload)}
+            />,
+          );
+        }
       } else {
         const game = gamesById[markerId];
         if (game)
@@ -836,7 +880,9 @@ export function MissionView({ onMenu }: { onMenu: () => void }) {
                       </div>
                     ) : (
                       <div key={entry.id} className="mwx-row is-user">
-                        <div className="mwx-bubble">{entry.content}</div>
+                        <div className="mwx-bubble">
+                          {displayUserContent(entry.content)}
+                        </div>
                         <UserAvatar
                           username={user?.username ?? "?"}
                           avatarUrl={user?.avatarUrl}
@@ -953,7 +999,31 @@ export function MissionView({ onMenu }: { onMenu: () => void }) {
                       }
                     }}
                   >
-                    <BrainCircuit size={14} /> Thinking
+                    <BrainCircuit size={14} />{" "}
+                    <span className="mwx-mode-label">Thinking</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="mwx-mode-btn"
+                    aria-pressed={questionMode}
+                    aria-label="Mode Questions"
+                    title="Luna prépare un questionnaire à cocher avant d'agir"
+                    disabled={busy}
+                    onClick={() => {
+                      const next = !questionMode;
+                      setQuestionMode(next);
+                      try {
+                        localStorage.setItem(
+                          "luna-questions",
+                          next ? "on" : "off",
+                        );
+                      } catch {
+                        /* optional */
+                      }
+                    }}
+                  >
+                    <ListChecks size={14} />{" "}
+                    <span className="mwx-mode-label">Questions</span>
                   </button>
                   <button
                     type="button"
