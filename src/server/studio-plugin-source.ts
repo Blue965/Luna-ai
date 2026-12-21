@@ -276,7 +276,7 @@ local function connectionLoop(mySession)
                         body.logs = sending
                 end
                 local ok, err = pcall(function()
-                        local data, requestError = postJson("/api/public/studio/poll", body)
+                        local data, requestError = postJson("/api/public/poll", body)
                         if not data then
                                 -- On remet les logs non envoyes en tete pour ne rien perdre.
                                 for i = #sending, 1, -1 do
@@ -316,7 +316,7 @@ local function connectionLoop(mySession)
                                                                         commandResults[command.id] = cached
                                                                 end
                                                                 pcall(function()
-                                                                        postJson("/api/public/studio/result", { pairingCode=commandCode, commandId=command.id, ok=cached.ok, result=cached.result, erreur=cached.erreur })
+                                                                        postJson("/api/public/result", { pairingCode=commandCode, commandId=command.id, ok=cached.ok, result=cached.result, erreur=cached.erreur })
                                                                 end)
                                                                 inFlight[command.id] = nil
                                                         end)
