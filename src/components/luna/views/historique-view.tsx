@@ -261,6 +261,12 @@ export function HistoriqueView() {
                 {ASSISTANT_LABEL[detail.assistantType]} · {formatDate(detail.updatedAt)}
               </p>
             ) : null}
+            {detail?.assistantType === "mission" && (
+              <Button className="mt-2 w-fit" size="sm" onClick={() => {
+                useLunaStore.setState({missionId:detail.id});
+                useLunaStore.getState().setView("mission");
+              }}>Reprendre la mission</Button>
+            )}
           </DialogHeader>
           <div className="max-h-[calc(85dvh-96px)] space-y-4 overflow-y-auto scrollbar-thin p-5">
             {detailLoading ? (

@@ -46,8 +46,14 @@ function Home() {
         if (cancelled) return;
         // Seul un refus explicite (401) déconnecte : une erreur passagère ne doit
         // plus jeter l'utilisateur dehors (c'était la cause des déconnexions).
-        if (response.ok) setUser((await response.json()) as UserProfile);
-        else if (response.status === 401) setUser(null);
+        if (response.ok) {
+          const profile = (await response.json()) as UserProfile;
+          if (cancelled) return;
+          setUser(profile);
+          const state = useLunaStore.getState();
+          state.setAuthDialogOpen(false);
+          if (state.view === "landing") state.setView("mission");
+        } else if (response.status === 401) setUser(null);
       } catch {
         // réseau : on garde l'état actuel
       } finally {
@@ -64,9 +70,6 @@ function Home() {
     }
 
     void loadProfile();
-    const state = useLunaStore.getState();
-    state.setAuthDialogOpen(false);
-    if (state.view === "landing") state.setView("dashboard");
 
     return () => {
       cancelled = true;

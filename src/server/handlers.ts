@@ -20,7 +20,7 @@ import { cleanHistory, conversationPlans } from "@/server/mission-serialize";
 import { listMissionActivities } from "@/server/mission-activities";
 import { appendNewGameMarkers, conversationGameExports } from "@/server/game-exports";
 import {
-  completeCommand, createConnection, deactivateConnections, getActiveConnection,
+  completeCommand, createConnection, deactivateConnections, getActiveConnection, enqueueCommand, getRecentLogs,
   getConnectionByPairingCode, heartbeat, isAlive, pendingCommands, pruneOldLogs, pushLogs,
 } from "@/server/studio-bridge";
 import { buildStudioPluginSource } from "@/server/studio-plugin-source";
@@ -471,6 +471,12 @@ async function studioStatus(userId: string): Promise<StudioConnectionStatus> {
 export async function studioConnectionGet(request: Request): Promise<Response> {
   const auth = await requireUser(request);
   if ("response" in auth) return auth.response;
+  if (new URL(request.url).searchParams.get("view") === "logs") {
+    const connection = await getActiveConnection(auth.user.id);
+    return Response.json(connection ? await getRecentLogs(connection.id, 80) : [], {
+      headers: { "Cache-Control": "private, no-store" },
+    });
+  }
   return Response.json(await studioStatus(auth.user.id));
 }
 
@@ -479,6 +485,23 @@ export async function studioConnectionPost(request: Request): Promise<Response> 
   if ("response" in auth) return auth.response;
   const parsed = await readJsonBody(request, studioConnectionActionSchema);
   if ("response" in parsed) return parsed.response;
+  const input = parsed.data;
+  if (input.action === "hierarchy" || input.action === "script") {
+    const connection = await getActiveConnection(auth.user.id);
+    if (!connection || !isAlive(connection)) return jsonError(409, "Studio déconnecté.", "OFFLINE");
+    if (!rateLimit(`explorer:${auth.user.id}`, 24, 60_000).ok) {
+      return jsonError(429, "Trop de lectures. Réessaie dans un instant.", "RATE_LIMITED");
+    }
+    const command = input.action === "script"
+      ? await enqueueCommand(connection.id, "read_script", { chemin: input.chemin })
+      : await enqueueCommand(connection.id, "get_hierarchy");
+    const result = command.result as Record<string, unknown> | undefined;
+    const content = input.action === "hierarchy" ? result?.arbre : result?.code;
+    if (!command.ok || result?.succes !== true || typeof content !== "string") {
+      return jsonError(502, "Lecture impossible. Vérifie le plugin et le projet ouvert.", "READ_FAILED");
+    }
+    return Response.json({ content }, { headers: { "Cache-Control": "private, no-store" } });
+  }
   if (parsed.data.action === "regenerate") await createConnection(auth.user.id);
   else await deactivateConnections(auth.user.id);
   return Response.json(await studioStatus(auth.user.id));

@@ -3,6 +3,7 @@
  * Toutes les entrées utilisateur passent par ces schémas avant tout traitement.
  */
 import { z } from "zod";
+import { studioPathSchema } from "./studio-tool-validation";
 
 const SAFE_TEXT = /^[\s\S]*$/; // Autorise les retours à la ligne, validé par longueur.
 
@@ -77,10 +78,10 @@ export const missionPlanActionSchema = z.object({
 });
 export type MissionPlanActionInput = z.infer<typeof missionPlanActionSchema>;
 
-/** Action sur le jumelage du plugin Roblox Studio. */
-export const studioConnectionActionSchema = z.object({
-  action: z.enum(["regenerate", "disconnect"]),
-});
+export const studioConnectionActionSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.enum(["regenerate", "disconnect", "hierarchy"]) }),
+  z.object({ action: z.literal("script"), chemin: studioPathSchema }),
+]);
 export type StudioConnectionActionInput = z.infer<typeof studioConnectionActionSchema>;
 
 export const preferencesSchema = z.object({

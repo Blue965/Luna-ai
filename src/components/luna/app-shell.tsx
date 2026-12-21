@@ -1,8 +1,23 @@
 import { useClerk } from "@clerk/tanstack-react-start";
 import { useEffect, useState } from "react";
-import { Bot, Gamepad2, Hammer, History, LayoutDashboard, LogOut, Menu, Settings, Stethoscope, Sparkles } from "lucide-react";
+import {
+  Bot,
+  Gamepad2,
+  Hammer,
+  History,
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  Settings,
+  Stethoscope,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+import {
+  Sheet,
+  SheetContent,
+  SheetTitle,
+  SheetTrigger,
+} from "@/components/ui/sheet";
 import { LunaLogo } from "@/components/luna/logo";
 import { UserAvatar } from "@/components/luna/user-avatar";
 import { DashboardView } from "@/components/luna/views/dashboard-view";
@@ -17,7 +32,11 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import type { ViewId } from "@/lib/types";
 
-const NAV_ITEMS: Array<{ id: ViewId; label: string; icon: React.ComponentType<{ className?: string }> }> = [
+const NAV_ITEMS: Array<{
+  id: ViewId;
+  label: string;
+  icon: React.ComponentType<{ className?: string; size?: number }>;
+}> = [
   { id: "dashboard", label: "Vue d’ensemble", icon: LayoutDashboard },
   { id: "mission", label: "Agent Luna", icon: Bot },
   { id: "atelier", label: "Atelier Luau", icon: Hammer },
@@ -44,9 +63,15 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
 
   return (
     <div className="workspace-sidebar-inner">
-      <button className="workspace-brand" onClick={() => setView("dashboard")} aria-label="Aller au tableau de bord">
+      <button
+        className="workspace-brand"
+        onClick={() => {
+          setView("dashboard");
+          onNavigate?.();
+        }}
+        aria-label="Aller au tableau de bord"
+      >
         <LunaLogo />
-        <span>Studio OS</span>
       </button>
 
       <nav aria-label="Navigation principale">
@@ -54,7 +79,10 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
         {NAV_ITEMS.map((item) => (
           <button
             key={item.id}
-            onClick={() => { setView(item.id); onNavigate?.(); }}
+            onClick={() => {
+              setView(item.id);
+              onNavigate?.();
+            }}
             className={cn(view === item.id && "active")}
             aria-current={view === item.id ? "page" : undefined}
           >
@@ -64,21 +92,32 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
         ))}
       </nav>
 
-      <div className="workspace-sidebar-status">
-        <span><Sparkles size={14} /> Luna Agent</span>
-        <strong>Prêt à créer</strong>
-        <p>Plan, outils Studio et export .rbxlx.</p>
-      </div>
-
       <div className="workspace-sidebar-bottom">
-        <button className="workspace-settings" onClick={() => { setView("parametres"); onNavigate?.(); }}>
-          <Settings size={17} /><span>Paramètres</span>
+        <button
+          className="workspace-settings"
+          onClick={() => {
+            setView("parametres");
+            onNavigate?.();
+          }}
+        >
+          <Settings size={17} />
+          <span>Paramètres</span>
         </button>
         {user ? (
           <div className="workspace-user-mini">
-            <UserAvatar username={user.username} avatarUrl={user.avatarUrl} avatarColor={user.avatarColor} size={34} />
-            <div><strong>{user.username}</strong><span>{user.email ?? "Compte Luna"}</span></div>
-            <button onClick={() => void logout()} aria-label="Se déconnecter"><LogOut size={15} /></button>
+            <UserAvatar
+              username={user.username}
+              avatarUrl={user.avatarUrl}
+              avatarColor={user.avatarColor}
+              size={34}
+            />
+            <div>
+              <strong>{user.username}</strong>
+              <span>{user.email ?? "Compte Luna"}</span>
+            </div>
+            <button onClick={() => void logout()} aria-label="Se déconnecter">
+              <LogOut size={15} />
+            </button>
           </div>
         ) : null}
       </div>
@@ -102,17 +141,36 @@ export function AppShell() {
 
   const renderView = () => {
     switch (view) {
-      case "dashboard": return <DashboardView />;
-      case "mission": return <MissionView />;
-      case "atelier": return <AtelierView />;
-      case "clinique": return <CliniqueView />;
-      case "economie": return <GameplayView />;
-      case "historique": return <HistoriqueView />;
-      case "parametres": return <ParametresView />;
-      default: return <DashboardView />;
+      case "dashboard":
+        return <DashboardView />;
+
+      case "atelier":
+        return <AtelierView />;
+      case "clinique":
+        return <CliniqueView />;
+      case "economie":
+        return <GameplayView />;
+      case "historique":
+        return <HistoriqueView />;
+      case "parametres":
+        return <ParametresView />;
+      default:
+        return <DashboardView />;
     }
   };
 
+  if (view === "mission")
+    return (
+      <>
+        <MissionView key={user?.id} onMenu={() => setMobileNavOpen(true)} />
+        <Sheet open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
+          <SheetContent side="left" className="workspace-mobile-sheet">
+            <SheetTitle className="sr-only">Navigation Luna AI</SheetTitle>
+            <SidebarContent onNavigate={() => setMobileNavOpen(false)} />
+          </SheetContent>
+        </Sheet>
+      </>
+    );
   return (
     <div className="luna-workspace">
       <aside className="workspace-sidebar">
@@ -123,7 +181,13 @@ export function AppShell() {
         <header className="workspace-mobile-header">
           <Sheet open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
             <SheetTrigger asChild>
-              <Button variant="ghost" size="icon" aria-label="Ouvrir la navigation"><Menu size={20} /></Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="Ouvrir la navigation"
+              >
+                <Menu size={20} />
+              </Button>
             </SheetTrigger>
             <SheetContent side="left" className="workspace-mobile-sheet">
               <SheetTitle className="sr-only">Navigation Luna AI</SheetTitle>
@@ -131,7 +195,6 @@ export function AppShell() {
             </SheetContent>
           </Sheet>
           <LunaLogo />
-          <span>Studio OS</span>
         </header>
         <main>{renderView()}</main>
       </div>
