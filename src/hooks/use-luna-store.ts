@@ -47,6 +47,9 @@ interface LunaStore {
   /** Ouvre un assistant après génération (pour l'historique "continuer"). */
   gameplayConversationId: string | null;
   setGameplayConversationId: (id: string | null) => void;
+  /** Phrase préremplie dans l’Agent Luna, consommée à l’ouverture. */
+  missionSeed: string | null;
+  setMissionSeed: (seed: string | null) => void;
   hydrateFromHash: () => void;
 }
 
@@ -75,6 +78,8 @@ export const useLunaStore = create<LunaStore>((set, get) => ({
   setAuthDialogOpen: (authDialogOpen) => set({ authDialogOpen }),
   gameplayConversationId: null,
   setGameplayConversationId: (gameplayConversationId) => set({ gameplayConversationId }),
+  missionSeed: null,
+  setMissionSeed: (missionSeed) => set({ missionSeed }),
   hydrateFromHash: () => {
     const view = viewFromHash();
     if (view && view !== "landing") {

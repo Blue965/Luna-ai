@@ -10,9 +10,12 @@ import { apiFetch } from "@/lib/api-client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Bot,
+  Box,
   BrainCircuit,
+  Bug,
   CircleAlert,
   CircleCheck,
+  Gamepad2,
   Loader2,
   MonitorPlay,
   Plus,
@@ -57,12 +60,36 @@ interface MissionEntry {
 
 const MESSAGE_MARKER_REGEX = /\[\[(PLAN|GAME):([a-z0-9-]+)\]\]/gi;
 
-const SUGGESTIONS = (pseudo: string): string[] => [
-  `Crée un petit jeu d'aventure complet avec GUI, VFX et SFX, puis exporte-le en .rbxlx`,
-  `Fais-moi un plan pour ajouter des récompenses quotidiennes avec sauvegarde DataStore`,
-  `Liste les jeux publics de mon compte ${pseudo}`,
-  "Lance un playtest et dis-moi si la console a des erreurs",
-  "Montre-moi l'arborescence de mon jeu ouvert dans Studio",
+const LAUNCHES: Array<{
+  icon: React.ComponentType<{ className?: string; size?: number }>;
+  tag: string;
+  title: string;
+  prompt: string;
+}> = [
+  {
+    icon: Sparkles,
+    tag: "Créer",
+    title: "Jeu d’aventure complet, GUI, VFX, SFX, export .rbxlx",
+    prompt: "Crée un petit jeu d'aventure complet avec GUI, VFX et SFX, puis exporte-le en .rbxlx",
+  },
+  {
+    icon: Gamepad2,
+    tag: "Gameplay",
+    title: "Récompenses quotidiennes avec sauvegarde DataStore",
+    prompt: "Fais-moi un plan pour ajouter des récompenses quotidiennes avec sauvegarde DataStore",
+  },
+  {
+    icon: Box,
+    tag: "Studio",
+    title: "Arborescence du jeu ouvert dans Studio",
+    prompt: "Montre-moi l'arborescence de mon jeu ouvert dans Studio",
+  },
+  {
+    icon: Bug,
+    tag: "Vérifier",
+    title: "Playtest et lecture de la console",
+    prompt: "Lance un playtest et dis-moi si la console a des erreurs",
+  },
 ];
 
 function ActivityChip({ activity }: { activity: MissionActivity }) {
@@ -93,6 +120,8 @@ function ActivityChip({ activity }: { activity: MissionActivity }) {
 
 export function MissionView() {
   const user = useLunaStore((s) => s.user);
+  const missionSeed = useLunaStore((s) => s.missionSeed);
+  const setMissionSeed = useLunaStore((s) => s.setMissionSeed);
   const conversationIdRef = useRef<string | null>(null);
   const [entries, setEntries] = useState<MissionEntry[]>([]);
   const [plansById, setPlansById] = useState<Record<string, ActionPlanView>>({});
@@ -126,6 +155,12 @@ export function MissionView() {
   useEffect(() => {
     scrollToEnd();
   }, [entries, plansById, busy, scrollToEnd]);
+
+  useEffect(() => {
+    if (!missionSeed) return;
+    setInput(missionSeed);
+    setMissionSeed(null);
+  }, [missionSeed, setMissionSeed]);
 
   const mergePlans = useCallback((plans: ActionPlanView[]) => {
     sounds.play(changedStepSounds(plansRef.current, plans));
@@ -422,20 +457,16 @@ export function MissionView() {
 
   const connected = studioStatus?.connected ?? false;
 
+  const gamesPrompt = `Liste les jeux publics de mon compte ${user?.username ?? "moi"}`;
+
   return (
-    <div className="mx-auto flex h-[calc(100dvh-56px)] max-w-4xl flex-col px-5 py-5 sm:px-8 lg:h-dvh lg:py-8">
-      {/* En-tête */}
-      <div className="flex flex-wrap items-center gap-3">
-        <span className="flex h-10 w-10 items-center justify-center rounded-lg border border-violet-500/30 bg-violet-500/10">
-          <Bot className="h-5 w-5 text-violet-400" aria-hidden="true" />
-        </span>
+    <div className="agent-shell">
+      <header className="agent-top">
         <div>
-          <h1 className="text-xl font-bold tracking-tight text-zinc-50">Chat Luna</h1>
-          <p className="text-[13px] text-zinc-400">
-            Outils Roblox Studio, playtests et plans d&apos;action acceptés étape par étape.
-          </p>
+          <span className="workspace-kicker"><Bot size={12} /> Agent Luna</span>
+          <h1>Une phrase. Un plan. Studio.</h1>
         </div>
-        <div className="ml-auto flex flex-wrap items-center gap-2">
+        <div className="agent-tools">
           <Button
             variant={thinkingMode === "thinking" ? "secondary" : "outline"}
             size="sm"
@@ -489,38 +520,32 @@ export function MissionView() {
             Nouvelle
           </Button>
         </div>
-      </div>
+      </header>
 
-      {/* Fil de conversation */}
-      <div ref={scrollRef} className="mt-6 flex-1 space-y-5 overflow-y-auto scrollbar-thin pb-4 pr-1">
+      <div ref={scrollRef} className="agent-thread scrollbar-thin">
         {loadingHistory ? (
           <div className="flex h-full items-center justify-center">
             <Loader2 className="h-6 w-6 animate-spin text-violet-400" aria-hidden="true" />
           </div>
         ) : entries.length === 0 ? (
-          <div className="relative flex h-full flex-col items-center justify-center gap-5 overflow-hidden text-center">
-            <div aria-hidden="true" className="absolute h-72 w-72 rounded-full bg-violet-500/10 blur-[90px]" />
-            <span className="relative flex h-16 w-16 items-center justify-center rounded-2xl border border-violet-500/30 bg-gradient-to-br from-violet-500/20 to-sky-500/10 shadow-[0_0_50px_-20px_rgba(139,92,246,.7)]">
-              <LunaMark className="h-7 w-7" />
-            </span>
-            <div className="relative">
-              <p className="text-[17px] font-semibold tracking-tight text-zinc-100">Que veux-tu créer dans Roblox ?</p>
-              <p className="mx-auto mt-2 max-w-lg text-[13px] leading-relaxed text-zinc-500">
-                Décris ton idée en langage naturel. Luna propose un plan, puis construit les
-                scripts, objets, effets et systèmes après ton accord.
-              </p>
-            </div>
-            <div className="relative grid w-full max-w-2xl gap-2 sm:grid-cols-2">
-              {SUGGESTIONS(user?.username ?? "toi").map((s) => (
-                <button
-                  key={s}
-                  type="button"
-                  onClick={() => void send(s)}
-                  className="rounded-xl border border-zinc-800 bg-zinc-900/70 px-4 py-3 text-left text-[12.5px] leading-relaxed text-zinc-400 transition-all hover:-translate-y-0.5 hover:border-violet-500/40 hover:bg-violet-500/8 hover:text-violet-200"
-                >
-                  {s}
+          <div className="agent-empty">
+            <span className="agent-mark"><LunaMark className="h-7 w-7" /></span>
+            <h2>Que veux-tu créer dans Roblox ?</h2>
+            <p>
+              Luna prépare un plan, attend ton accord, puis construit les scripts,
+              le monde et les effets dans Studio.
+            </p>
+            <div className="agent-launch-grid">
+              {LAUNCHES.map((item) => (
+                <button key={item.title} type="button" onClick={() => setInput(item.prompt)}>
+                  <span><item.icon size={15} /> {item.tag}</span>
+                  <strong>{item.title}</strong>
                 </button>
               ))}
+              <button type="button" className="agent-launch-wide" onClick={() => setInput(gamesPrompt)}>
+                <span>Compte</span>
+                <strong>Lister les jeux publics de {user?.username ?? "mon compte"}</strong>
+              </button>
             </div>
           </div>
         ) : (
@@ -586,25 +611,19 @@ export function MissionView() {
         ) : null}
       </div>
 
-      {/* Zone de saisie — agent créatif */}
-      <div className="mt-4 shrink-0 rounded-2xl border border-violet-500/25 bg-gradient-to-b from-zinc-900 to-zinc-950 p-3 shadow-[0_-12px_60px_-35px_rgba(139,92,246,.55)]">
-        <div className="flex items-center gap-2 px-2 pb-2">
-          <span className="relative flex h-2 w-2">
-            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-violet-400 opacity-40" />
-            <span className="relative inline-flex h-2 w-2 rounded-full bg-violet-400" />
-          </span>
-          <span className="text-[11px] font-semibold uppercase tracking-[0.16em] text-violet-300">Luna Agent</span>
-          <span className="text-[11px] text-zinc-600">·</span>
-          <span className="text-[11px] text-zinc-500">Plan + outils Roblox + export .rbxlx</span>
-          <Sparkles className="ml-auto h-3.5 w-3.5 text-violet-400" aria-hidden="true" />
+      <form
+        className="agent-composer"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void send(input);
+        }}
+      >
+        <div className="agent-composer-meta">
+          <span><i /> Luna Agent</span>
+          <span>Plan · outils Studio · export .rbxlx</span>
+          <Sparkles size={14} />
         </div>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            void send(input);
-          }}
-          className="flex items-end gap-2 rounded-xl border border-zinc-800/80 bg-black/25 px-2 py-2 transition-colors focus-within:border-violet-500/40 focus-within:bg-black/35"
-        >
+        <div className="agent-composer-row">
           <Textarea
             value={input}
             onChange={(e) => setInput(e.target.value)}
@@ -614,30 +633,23 @@ export function MissionView() {
                 void send(input);
               }
             }}
-            placeholder="Ex : fais-moi un plan pour ajouter un système de quêtes quotidiennes…"
-            className="min-h-12 flex-1 resize-none border-0 bg-transparent px-2 py-3 text-[14px] leading-relaxed placeholder:text-zinc-600 focus-visible:ring-0"
+            placeholder="Décris le jeu, le système ou le bug. Luna prépare un plan avant d’agir."
+            className="agent-input min-h-12 flex-1 resize-none border-0 bg-transparent px-1 py-2 text-[14px] leading-relaxed shadow-none focus-visible:ring-0"
             maxLength={4000}
             aria-label="Message pour Luna"
           />
-          <div className="flex shrink-0 items-center gap-1.5 pb-1">
-            <span className="hidden rounded-md border border-zinc-800 bg-zinc-900/80 px-2 py-1 text-[10.5px] text-zinc-500 sm:inline">
-              Agent
-            </span>
-            <Button
-              type="submit"
-              size="icon"
-              disabled={!input.trim() || busy}
-              className="h-10 w-10 shrink-0 rounded-xl bg-violet-600 text-white shadow-lg shadow-violet-950/40 hover:bg-violet-500"
-              aria-label="Envoyer le message"
-            >
-              <SendHorizontal className="h-4 w-4" aria-hidden="true" />
-            </Button>
-          </div>
-        </form>
-        <p className="px-2 pb-1 pt-2 text-[10.5px] text-zinc-600">
-          Entrée pour envoyer · Maj+Entrée pour aller à la ligne · Luna demande ton accord avant toute modification
-        </p>
-      </div>
+          <Button
+            type="submit"
+            size="icon"
+            disabled={!input.trim() || busy}
+            className="agent-send"
+            aria-label="Envoyer le message"
+          >
+            <SendHorizontal className="h-4 w-4" aria-hidden="true" />
+          </Button>
+        </div>
+        <p>Entrée pour envoyer · Maj+Entrée pour une ligne · Accord requis avant toute modification</p>
+      </form>
 
       <StudioDialog
         open={studioOpen}

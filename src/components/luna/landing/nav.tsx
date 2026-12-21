@@ -16,6 +16,7 @@ export function LandingNav() {
 
         <div className="luna-nav-links">
           <a href="#fonctionnalites">Agent</a>
+          <a href="#missions">Missions</a>
           <a href="#pipeline">Pipeline</a>
           <a href="#comment-ca-marche">Comment ça marche</a>
         </div>
@@ -40,6 +41,7 @@ export function LandingNav() {
       {mobileOpen ? (
         <div className="luna-mobile-menu">
           <a href="#fonctionnalites" onClick={() => setMobileOpen(false)}>Agent</a>
+          <a href="#missions" onClick={() => setMobileOpen(false)}>Missions</a>
           <a href="#pipeline" onClick={() => setMobileOpen(false)}>Pipeline</a>
           <a href="#comment-ca-marche" onClick={() => setMobileOpen(false)}>Comment ça marche</a>
           <button onClick={() => open(true)}>Ouvrir Luna <ArrowUpRight size={15} /></button>

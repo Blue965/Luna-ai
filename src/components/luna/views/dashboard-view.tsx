@@ -1,6 +1,6 @@
 import { apiFetch } from "@/lib/api-client";
 import { useEffect, useState } from "react";
-import { ArrowRight, Bot, Bug, Gamepad2, Hammer, Sparkles, Zap } from "lucide-react";
+import { ArrowRight, Bot, Box, Bug, Gamepad2, Hammer, Sparkles, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { UserAvatar } from "@/components/luna/user-avatar";
@@ -14,9 +14,37 @@ const QUICK_ACCESS: Array<{ view: ViewId; icon: React.ComponentType<{ className?
   { view: "economie", icon: Gamepad2, title: "Gameplay", text: "Équilibrer la progression" },
 ];
 
+const LAUNCHES: Array<{ icon: React.ComponentType<{ className?: string }>; title: string; text: string; prompt: string }> = [
+  {
+    icon: Sparkles,
+    title: "Jeu d’aventure",
+    text: "Monde, GUI, VFX et export .rbxlx",
+    prompt: "Crée un petit jeu d'aventure complet avec GUI, VFX et SFX, puis exporte-le en .rbxlx",
+  },
+  {
+    icon: Gamepad2,
+    title: "Quêtes quotidiennes",
+    text: "Plan DataStore avant d’écrire",
+    prompt: "Fais-moi un plan pour ajouter des récompenses quotidiennes avec sauvegarde DataStore",
+  },
+  {
+    icon: Box,
+    title: "Lire Studio",
+    text: "Arborescence du jeu ouvert",
+    prompt: "Montre-moi l'arborescence de mon jeu ouvert dans Studio",
+  },
+  {
+    icon: Bug,
+    title: "Playtest",
+    text: "Console et erreurs en direct",
+    prompt: "Lance un playtest et dis-moi si la console a des erreurs",
+  },
+];
+
 export function DashboardView() {
   const user = useLunaStore((s) => s.user);
   const setView = useLunaStore((s) => s.setView);
+  const setMissionSeed = useLunaStore((s) => s.setMissionSeed);
   const [stats, setStats] = useState<UserStats | null>(null);
 
   useEffect(() => {
@@ -68,14 +96,20 @@ export function DashboardView() {
             Ouvrir l’Agent Luna <ArrowRight size={16} />
           </button>
         </div>
-        <div className="workspace-hero-console">
-          <div className="console-bar"><i /><i /><i /><span>luna-agent / mission</span></div>
-          <div className="console-body">
-            <span>01 · Comprendre</span>
-            <strong>Jeu d’aventure astral</strong>
-            <div><i /><i /><i /><i /></div>
-            <small>Plan prêt · 4 étapes</small>
-          </div>
+        <div className="workspace-launch">
+          {LAUNCHES.map((item) => (
+            <button
+              key={item.title}
+              onClick={() => {
+                setMissionSeed(item.prompt);
+                setView("mission");
+              }}
+            >
+              <item.icon size={16} />
+              <strong>{item.title}</strong>
+              <span>{item.text}</span>
+            </button>
+          ))}
         </div>
       </section>
 
@@ -83,7 +117,7 @@ export function DashboardView() {
         {[
           ["Scripts générés", stats?.generations ?? null, Hammer],
           ["Bugs analysés", stats?.bugs ?? null, Bug],
-          ["Conversations", stats?.gameplay ?? null, Bot],
+          ["Sessions gameplay", stats?.gameplay ?? null, Gamepad2],
         ].map(([label, value, Icon]) => (
           <div key={String(label)}>
             <span>{String(label)}</span>
