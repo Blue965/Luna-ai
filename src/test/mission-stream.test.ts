@@ -38,7 +38,8 @@ describe("callLuna streaming", () => {
 
   it("relaie les deltas SSE du fournisseur compatible OpenAI", async () => {
     vi.stubEnv("XKIRO_API_KEY", "");
-    vi.stubEnv("ORCAROUTER_API_KEY", "requesty-test");
+    vi.stubEnv("ORCAROUTER_API_KEY", "");
+    vi.stubEnv("REQUESTY_API_KEY", "requesty-test");
     vi.stubEnv("GROQ_API_KEY", "");
     vi.stubEnv("COHERE_API_KEY", "");
     vi.stubEnv("LOVABLE_API_KEY", "");

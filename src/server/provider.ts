@@ -28,7 +28,7 @@ export function aiProviderLabel(): AiProviderId {
   return availableProvider();
 }
 
-const GATEWAY_MODEL = "requesty/gpt-6-luna";
+const GATEWAY_MODEL = "orcarouter/qwen/qwen3.8-max";
 
 /** Consignes communes : qualité des builds UI et du Luau, ajoutées à chaque assistant. */
 const QUALITY_GUIDE = `
@@ -270,7 +270,8 @@ export async function callLuna(
   const xkiroKey = process.env.XKIRO_API_KEY;
   const groqKey = process.env.GROQ_API_KEY;
   const cohereKey = process.env.COHERE_API_KEY;
-  const requestyKey = process.env.REQUESTY_API_KEY ?? process.env.ORCAROUTER_API_KEY;
+  const requestyKey = process.env.REQUESTY_API_KEY;
+  const orcarouterKey = process.env.ORCAROUTER_API_KEY;
 
   if (model.startsWith("xkiro/") && xkiroKey) {
     attempts.push({
@@ -296,6 +297,12 @@ export async function callLuna(
       run: (emit) => callOpenAiCompatible("https://router.requesty.ai/v1", requestyKey, model.slice(9), fullSystem, messages, thinkingMode, emit),
     });
   }
+  if (model.startsWith("orcarouter/") && orcarouterKey) {
+    attempts.push({
+      provider: "orcarouter",
+      run: (emit) => callOpenAiCompatible("https://api.orcarouter.ai/v1", orcarouterKey, model.slice(11), fullSystem, messages, thinkingMode, emit),
+    });
+  }
 
   if (model.startsWith("requesty/") && requestyKey) {
     attempts.push({
@@ -303,9 +310,16 @@ export async function callLuna(
       run: (emit) => callOpenAiCompatible("https://router.requesty.ai/v1", requestyKey, "google/gemma-4-31b-it", fullSystem, messages, thinkingMode, emit),
     });
   }
+  if (model.startsWith("orcarouter/") && orcarouterKey) {
+    attempts.push({
+      provider: "orcarouter",
+      run: (emit) => callOpenAiCompatible("https://api.orcarouter.ai/v1", orcarouterKey, "z-ai/glm-5.3-flash-free", fullSystem, messages, thinkingMode, emit),
+    });
+  }
 
   if (!model.startsWith("xkiro/") && xkiroKey) attempts.push({ provider: "xkiro", run: (emit) => callOpenAiCompatible("https://api.xkiro.com/v1", xkiroKey, "qwen/qwen3.8-max:free", fullSystem, messages, thinkingMode, emit) });
-  if (!model.startsWith("groq/") && groqKey) attempts.push({ provider: "groq", run: (emit) => callOpenAiCompatible("https://api.groq.com/openai/v1", groqKey, "llama-3.3-70b-versatile", fullSystem, messages, thinkingMode, emit) });
+  if (!model.startsWith("groq/") && groqKey) attempts.push({ provider: "groq", run: (emit) => callOpenAiCompatible("https://api.groq.com/openai/v1", groqKey, "openai/gpt-oss-120b", fullSystem, messages, thinkingMode, emit) });
+  if (!model.startsWith("orcarouter/") && orcarouterKey) attempts.push({ provider: "orcarouter", run: (emit) => callOpenAiCompatible("https://api.orcarouter.ai/v1", orcarouterKey, "z-ai/glm-5.3-flash-free", fullSystem, messages, thinkingMode, emit) });
   if (!model.startsWith("requesty/") && requestyKey) attempts.push({ provider: "requesty", run: (emit) => callOpenAiCompatible("https://router.requesty.ai/v1", requestyKey, "google/gemma-4-31b-it", fullSystem, messages, thinkingMode, emit) });
   if (!model.startsWith("cohere/") && cohereKey) attempts.push({ provider: "cohere", run: (emit) => callCohere(cohereKey, "command-a-03-2025", fullSystem, messages, thinkingMode, emit) });
   if (process.env.LOVABLE_API_KEY) attempts.push({ provider: "lovable", run: (emit) => callGateway(fullSystem, messages, "openai/gpt-6-astra", thinkingMode, emit) });

@@ -25,19 +25,21 @@ export type ViewId =
 /** Type de création visuelle (miniature de jeu ou item UGC). */
 export type CreationKind = "thumbnail" | "ugc";
 
-export type AiProviderId = "lovable" | "xkiro" | "groq" | "requesty" | "cohere" | "zai" | "openai" | "anthropic" | "demo";
+export type AiProviderId = "lovable" | "xkiro" | "groq" | "requesty" | "orcarouter" | "cohere" | "zai" | "openai" | "anthropic" | "demo";
 
 /** Préférences d'interface stockées côté compte (JSON). */
 export const BUILTIN_MODELS = [
+  { id: "orcarouter/qwen/qwen3.8-max", label: "Qwen 3.8 Max", note: "OrcaRouter — puissant pour le code et les jeux" },
+  { id: "orcarouter/z-ai/glm-5.3-flash-free", label: "GLM 5.3 Flash Free", note: "OrcaRouter — gratuit, rapide et polyvalent" },
   { id: "requesty/gpt-6-luna", label: "GPT-6 Luna", note: "Requesty — modèle phare pour les jeux complexes" },
   { id: "xkiro/qwen/qwen3.8-max:free", label: "Qwen 3.8 Max Free", note: "xKiro — gratuit, puissant pour le code" },
   { id: "groq/openai/gpt-oss-120b", label: "GPT OSS 120B", note: "Groq — très rapide, excellent pour le code" },
-  { id: "groq/llama-3.3-70b-versatile", label: "Llama 3.3 70B", note: "Groq — polyvalent et rapide" },
+  { id: "groq/openai/gpt-oss-20b", label: "GPT OSS 20B", note: "Groq — ultra rapide pour les tâches simples" },
   { id: "requesty/google/gemma-4-31b-it", label: "Gemma 4 31B", note: "Requesty — modèle gratuit, repli intelligent" },
   { id: "cohere/command-a-03-2025", label: "Command A", note: "Cohere — raisonnement et systèmes" },
 ] as const;
 export type BuiltinModelId = (typeof BUILTIN_MODELS)[number]["id"];
-export const DEFAULT_BUILTIN_MODEL: BuiltinModelId = "requesty/gpt-6-luna";
+export const DEFAULT_BUILTIN_MODEL: BuiltinModelId = "orcarouter/qwen/qwen3.8-max";
 
 export interface UserPreferences {
   defaultLevel: ScriptLevel;
