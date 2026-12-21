@@ -3,7 +3,6 @@
  * Coque applicative Luna AI : sidebar latérale (desktop), drawer mobile,
  * zone de travail principale. Toute la navigation est réellement fonctionnelle.
  */
-import { apiFetch } from "@/lib/api-client";
 import { useClerk } from "@clerk/tanstack-react-start";
 import { useEffect, useState } from "react";
 import { Bot, Gamepad2, Hammer, History, LayoutDashboard, LogOut, Menu, Settings, Stethoscope, Sparkles } from "lucide-react";
@@ -53,9 +52,9 @@ function NavList({ onNavigate }: { onNavigate?: () => void }) {
             }}
             aria-current={active ? "page" : undefined}
             className={cn(
-              "group flex items-center gap-3 rounded-md px-3 py-2 text-[13.5px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-violet-500",
+              "group flex items-center gap-3 rounded-xl px-3 py-2.5 text-[13.5px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-violet-500",
               active
-                ? "bg-violet-500/15 text-violet-300"
+                ? "bg-[var(--luna-lilac)]/15 text-[var(--luna-lilac)]"
                 : "text-zinc-400 hover:bg-zinc-800/60 hover:text-zinc-200"
             )}
           >
@@ -90,7 +89,7 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
 
   return (
     <div className="flex h-full flex-col">
-      <div className="flex h-14 items-center px-4">
+      <div className="flex h-20 items-center border-b border-border px-5">
         <button
           type="button"
           onClick={() => {
@@ -104,7 +103,7 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
         </button>
       </div>
 
-      <div className="flex-1 overflow-y-auto scrollbar-thin px-3 py-2">
+      <div className="flex-1 overflow-y-auto scrollbar-thin px-3 py-5">
         <NavList onNavigate={onNavigate} />
 
         <div className="mt-6 rounded-lg border border-violet-500/25 bg-gradient-to-br from-violet-600/12 to-sky-600/8 p-3">
@@ -192,9 +191,9 @@ export function AppShell() {
   };
 
   return (
-    <div className="flex min-h-dvh bg-zinc-950">
+    <div className="luna-workspace flex min-h-dvh">
       {/* Sidebar desktop */}
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 border-r border-zinc-800/70 bg-gradient-to-b from-zinc-950 via-sidebar to-zinc-950 lg:block">
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 border-r border-zinc-800/70 luna-sidebar lg:block">
         <SidebarContent />
       </aside>
 

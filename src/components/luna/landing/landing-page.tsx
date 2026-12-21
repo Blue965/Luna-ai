@@ -1,19 +1,16 @@
-
-/** Landing page complète — composition des sections. */
-import { LandingNav } from "@/components/luna/landing/nav";
-import { Hero } from "@/components/luna/landing/hero";
-import { Features } from "@/components/luna/landing/features";
-import { HowItWorks, FinalCta, LandingFooter } from "@/components/luna/landing/cta";
+import { LandingNav } from "./nav";
+import { Hero } from "./hero";
+import { Features } from "./features";
+import { HowItWorks, LandingFooter } from "./cta";
 
 export function LandingPage() {
   return (
-    <div className="flex min-h-dvh flex-col bg-zinc-950">
+    <div className="launch-site">
       <LandingNav />
-      <main className="flex-1">
+      <main>
         <Hero />
         <Features />
         <HowItWorks />
-        <FinalCta />
       </main>
       <LandingFooter />
     </div>
