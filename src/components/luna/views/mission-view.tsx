@@ -8,9 +8,8 @@
 import { apiFetch } from "@/lib/api-client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  Menu,
-  ListChecks,
-  Package,
+  ArrowUp,
+  ArrowUpRight,
   Box,
   BrainCircuit,
   Bug,
@@ -18,19 +17,15 @@ import {
   CircleCheck,
   Gamepad2,
   Loader2,
-  MonitorPlay,
-  Plus,
-  SendHorizontal,
+  ShieldCheck,
   Sparkles,
-  Wrench,
+  UserRound,
   Volume2,
   VolumeX,
 } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
 import { UserAvatar } from "@/components/luna/user-avatar";
-import { StudioDesk } from "../studio-desk";
-import { LunaMark, LunaLogo } from "@/components/luna/logo";
+import { MissionWorkspace } from "@/components/luna/mission-workspace";
+import { LunaMark } from "@/components/luna/logo";
 import { MarkdownContent } from "@/components/luna/markdown-content";
 import { DemoBadge } from "@/components/luna/demo-badge";
 import { ModelIndicator } from "@/components/luna/model-indicator";
@@ -39,7 +34,6 @@ import { StudioDialog } from "@/components/luna/studio-dialog";
 import { GameExportCard } from "@/components/luna/game-export-card";
 import { useLunaStore } from "@/hooks/use-luna-store";
 import { toast } from "sonner";
-import { cn } from "@/lib/utils";
 import { useStepSounds } from "@/hooks/use-step-sounds";
 import { changedStepSounds } from "@/lib/plan-sound-events";
 import type { ThinkingMode } from "@/lib/mission-options";
@@ -98,37 +92,26 @@ const LAUNCHES: Array<{
 
 function ActivityChip({ activity }: { activity: MissionActivity }) {
   return (
-    <div
-      className={cn(
-        "inline-flex max-w-full items-center gap-1.5 rounded-full border px-2.5 py-1 text-[12px]",
-        activity.status === "error"
-          ? "border-red-500/30 bg-red-500/10 text-red-300"
-          : activity.status === "running"
-            ? "border-primary/40 bg-primary/10 text-foreground"
-            : "border-zinc-700/70 bg-zinc-900 text-zinc-300",
-      )}
+    <span
+      className="mwx-activity-chip"
+      data-status={activity.status}
       title={activity.detail ?? activity.label}
     >
       {activity.status === "running" ? (
-        <Loader2 className="h-3 w-3 shrink-0 animate-spin" aria-hidden="true" />
+        <Loader2 className="animate-spin" size={11} aria-hidden="true" />
       ) : activity.status === "error" ? (
-        <CircleAlert className="h-3 w-3 shrink-0" aria-hidden="true" />
+        <CircleAlert size={11} aria-hidden="true" />
       ) : (
-        <CircleCheck
-          className="h-3 w-3 shrink-0 text-emerald-400"
-          aria-hidden="true"
-        />
+        <CircleCheck size={11} aria-hidden="true" />
       )}
-      <span className="truncate">{activity.label}</span>
-      <Wrench className="h-2.5 w-2.5 shrink-0 opacity-60" aria-hidden="true" />
-    </div>
+      <span>{activity.label}</span>
+    </span>
   );
 }
 
 export function MissionView({ onMenu }: { onMenu: () => void }) {
   const [missionId] = useState(() => useLunaStore.getState().missionId);
   const [trackingError, setTrackingError] = useState(false);
-  const [tab, setTab] = useState<"plans" | "exports">("plans");
   const pollVersion = useRef(0);
   const invalidatePoll = useCallback(() => {
     pollVersion.current++;
@@ -394,7 +377,6 @@ export function MissionView({ onMenu }: { onMenu: () => void }) {
     async (rawMessage: string) => {
       const message = rawMessage.trim();
       if (!message || busy || loadingHistory) return;
-      setTab("plans");
       unlock();
 
       const localId = `u-${Date.now()}`;
@@ -595,7 +577,6 @@ export function MissionView({ onMenu }: { onMenu: () => void }) {
   const resetConversation = () => {
     pollVersion.current++;
     useLunaStore.setState({ missionId: null });
-    setTab("plans");
     setTrackingError(false);
     setInput("");
     conversationIdRef.current = null;
@@ -654,220 +635,150 @@ export function MissionView({ onMenu }: { onMenu: () => void }) {
   };
 
   const connected = studioStatus?.connected ?? false;
-
   const gamesPrompt = `Liste les jeux publics de mon compte ${user?.username ?? "moi"}`;
-
   const plans = Object.values(plansById).reverse();
   const games = Object.values(gamesById).reverse();
+  const latestActivity = liveActivity[liveActivity.length - 1];
+
+  const fillPrompt = (text: string) => {
+    setInput(text);
+    requestAnimationFrame(() => composer.current?.focus());
+  };
+
   return (
     <>
-      <StudioDesk
+      <MissionWorkspace
+        projectName={studioStatus?.placeName}
+        projectId={studioStatus?.placeId || studioStatus?.placeName}
+        connected={connected}
+        busy={busy}
+        executing={executing}
+        activity={liveActivity}
+        onMenu={onMenu}
+        onConnect={() => setStudioOpen(true)}
         onReference={(path) => {
           const next = (input.trimEnd() + " " + path + " ").trimStart();
           if (next.length > 4000) {
             toast.error("Le message dépasserait 4 000 caractères.");
             return;
           }
-          setInput(next);
-          requestAnimationFrame(() => composer.current?.focus());
+          fillPrompt(next);
         }}
-        projectId={studioStatus?.placeId || studioStatus?.placeName}
-        connected={connected}
-        busy={busy || executing}
-        activity={liveActivity}
-        connect={() => setStudioOpen(true)}
-        header={
-          <>
-            <button aria-label="Ouvrir la navigation" onClick={onMenu}>
-              <Menu size={19} />
-            </button>
-            <LunaLogo className="text-lg" markClassName="size-7" />
-            <span className="desk-divider" />
-            <span className="desk-project">
-              {studioStatus?.placeName || "Espace de travail"}
-            </span>
-            <span className="desk-spacer" />
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setStudioOpen(true)}
-              className={cn(
-                "h-8 gap-1.5 border-zinc-700 text-[12.5px]",
-                connected
-                  ? "border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/10"
-                  : "text-zinc-300 hover:bg-zinc-800",
-              )}
-              aria-label="Gérer la connexion Roblox Studio"
-            >
-              <MonitorPlay className="h-3.5 w-3.5" />
-              {connected ? "Studio connecté" : "Roblox Studio"}
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={resetConversation}
-              disabled={busy || loadingHistory}
-              className="h-8 gap-1.5 border-zinc-700 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
-              aria-label="Nouvelle conversation"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Nouvelle</span>
-            </Button>
-          </>
-        }
-        status={
-          <>
-            <span>{connected ? "Studio connecté" : "Studio hors ligne"}</span>
-            <span className="desk-spacer" />
-            {trackingError ? (
-              <button onClick={() => void pollPlans()}>
-                Suivi interrompu · Réessayer
-              </button>
-            ) : (
-              <span aria-live="polite">
-                {busy || executing ? "Mission en cours" : "Luna AI"}
-              </span>
-            )}
-          </>
-        }
-        assistant={
-          <>
-            <div className="desk-bar">
-              <button
-                className="desk-tab"
-                aria-pressed={tab === "plans"}
-                onClick={() => setTab("plans")}
-              >
-                <ListChecks size={15} />
-                Plans ({plans.length})
-              </button>
-              <button
-                className="desk-tab"
-                aria-pressed={tab === "exports"}
-                onClick={() => setTab("exports")}
-              >
-                <Package size={15} />
-                Exports ({games.length})
-              </button>
-            </div>
-            <div className="mission-tracker scrollbar-thin">
-              {tab === "plans" ? (
-                plans.length ? (
-                  plans.map((plan) => (
-                    <PlanCard
-                      key={plan.id}
-                      plan={plan}
-                      executing={plan.status === "accepted"}
-                      onAccept={() => void acceptPlan(plan.id)}
-                      onRefuse={(feedback) =>
-                        void refusePlan(plan.id, feedback)
-                      }
-                      disabled={busy || loadingHistory}
-                    />
-                  ))
-                ) : (
-                  <p className="desk-empty">
-                    Les plans à valider et la progression de chaque étape
-                    apparaîtront ici.
-                  </p>
-                )
-              ) : games.length ? (
-                games.map((game) => (
-                  <GameExportCard key={game.id} game={game} />
-                ))
-              ) : (
-                <p className="desk-empty">
-                  Les fichiers .rbxlx de cette mission apparaîtront ici.
-                </p>
-              )}
-            </div>
-          </>
-        }
-        main={
-          <div className="agent-shell">
-            <div ref={scrollRef} className="agent-thread scrollbar-thin">
+        onReset={resetConversation}
+        resetDisabled={busy || loadingHistory}
+        trackingError={trackingError}
+        onRetry={() => void pollPlans()}
+        plansCount={plans.length}
+        exportsCount={games.length}
+        plansList={plans.map((plan) => (
+          <PlanCard
+            key={plan.id}
+            plan={plan}
+            executing={plan.status === "accepted"}
+            onAccept={() => void acceptPlan(plan.id)}
+            onRefuse={(feedback) => void refusePlan(plan.id, feedback)}
+            disabled={busy || loadingHistory}
+          />
+        ))}
+        exportsList={games.map((game) => (
+          <GameExportCard key={game.id} game={game} />
+        ))}
+      >
+        <div className="mwx">
+          <div ref={scrollRef} className="mwx-thread scrollbar-thin">
+            <div className="mwx-thread-inner">
               {loadingHistory ? (
-                <div className="flex h-full items-center justify-center">
+                <div className="mwx-loading">
                   <Loader2
-                    className="h-6 w-6 animate-spin text-violet-400"
+                    size={24}
+                    className="animate-spin"
                     aria-hidden="true"
                   />
                 </div>
               ) : entries.length === 0 ? (
-                <div className="agent-empty">
-                  <span className="agent-mark">
-                    <LunaMark className="h-7 w-7" />
+                <div className="mwx-empty">
+                  <div className="mwx-orb" aria-hidden="true">
+                    <span />
+                    <LunaMark className="size-8" />
+                  </div>
+                  <span className="mwx-empty-badge">
+                    <Sparkles size={12} /> Agent expert · plan sécurisé
                   </span>
-                  <h2>Que veux-tu créer dans Roblox ?</h2>
+                  <h2>Que veux-tu construire aujourd’hui&nbsp;?</h2>
                   <p>
-                    Luna prépare un plan, attend ton accord, puis construit les
-                    scripts, le monde et les effets dans Studio.
+                    Décris une idée, un système ou un bug. Luna explore ton
+                    projet, prépare un plan vérifiable et l’exécute dans Studio
+                    avec ton accord.
                   </p>
-                  <div className="agent-launch-grid">
+                  <div className="mwx-launch-grid">
                     {LAUNCHES.map((item) => (
                       <button
                         key={item.title}
                         type="button"
-                        onClick={() => setInput(item.prompt)}
+                        className="mwx-launch"
+                        onClick={() => fillPrompt(item.prompt)}
                       >
-                        <span>
-                          <item.icon size={15} /> {item.tag}
+                        <span className="mwx-launch-icon">
+                          <item.icon size={16} />
                         </span>
-                        <strong>{item.title}</strong>
+                        <span className="mwx-launch-copy">
+                          <small>{item.tag}</small>
+                          <strong>{item.title}</strong>
+                        </span>
+                        <ArrowUpRight size={15} className="mwx-launch-arrow" />
                       </button>
                     ))}
-                    <button
-                      type="button"
-                      className="agent-launch-wide"
-                      onClick={() => setInput(gamesPrompt)}
-                    >
-                      <span>Compte</span>
-                      <strong>
-                        Lister les jeux publics de{" "}
-                        {user?.username ?? "mon compte"}
-                      </strong>
-                    </button>
                   </div>
+                  <button
+                    type="button"
+                    className="mwx-launch-account"
+                    onClick={() => fillPrompt(gamesPrompt)}
+                  >
+                    <span className="mwx-launch-icon">
+                      <UserRound size={15} />
+                    </span>
+                    <span>
+                      Lister les jeux publics de{" "}
+                      <strong>{user?.username ?? "mon compte"}</strong>
+                    </span>
+                    <ArrowUpRight size={14} />
+                  </button>
                 </div>
               ) : (
                 entries.map((entry) =>
                   entry.role === "user" ? (
                     entry.content.startsWith("[Système]") ? (
-                      <div key={entry.id} className="flex justify-center">
-                        <span className="rounded-full border border-zinc-800 bg-zinc-900/80 px-3 py-1 text-[12px] text-zinc-400">
-                          {entry.content.replace("[Système] ", "")}
-                        </span>
+                      <div key={entry.id} className="mwx-system">
+                        <span>{entry.content.replace("[Système] ", "")}</span>
                       </div>
                     ) : (
-                      <div key={entry.id} className="flex justify-end gap-3">
-                        <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-xl rounded-br-sm border border-violet-500/25 bg-violet-600/15 px-4 py-2.5 text-[13.5px] leading-relaxed text-zinc-100 sm:max-w-[70%]">
-                          {entry.content}
-                        </div>
+                      <div key={entry.id} className="mwx-row is-user">
+                        <div className="mwx-bubble">{entry.content}</div>
                         <UserAvatar
                           username={user?.username ?? "?"}
                           avatarUrl={user?.avatarUrl}
-                          size={30}
+                          avatarColor={user?.avatarColor}
+                          size={32}
                         />
                       </div>
                     )
                   ) : (
-                    <div key={entry.id} className="flex gap-3">
-                      <span className="mt-0.5 flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full border border-violet-500/30 bg-violet-500/10">
-                        <LunaMark className="h-4 w-4" />
+                    <div key={entry.id} className="mwx-row is-assistant">
+                      <span className="mwx-avatar">
+                        <LunaMark className="size-[18px]" />
                       </span>
-                      <div className="min-w-0 max-w-full space-y-2 rounded-xl rounded-tl-sm border border-zinc-800 bg-zinc-925 px-4 py-3 sm:max-w-[85%]">
-                        {entry.demo ? <DemoBadge className="mb-1" /> : null}
+                      <div className="mwx-answer">
+                        {entry.demo ? <DemoBadge className="mb-2" /> : null}
                         {entry.activity && entry.activity.length > 0 ? (
-                          <div className="flex flex-wrap gap-1.5">
-                            {entry.activity.map((activity) => (
-                              <ActivityChip
-                                key={activity.id}
-                                activity={activity}
-                              />
+                          <div className="mwx-activity-row">
+                            {entry.activity.map((item) => (
+                              <ActivityChip key={item.id} activity={item} />
                             ))}
                           </div>
                         ) : null}
-                        {renderAssistantContent(entry.content)}
+                        <div className="mwx-prose">
+                          {renderAssistantContent(entry.content)}
+                        </div>
                       </div>
                     </div>
                   ),
@@ -876,39 +787,49 @@ export function MissionView({ onMenu }: { onMenu: () => void }) {
 
               {busy ? (
                 <div
-                  className="flex gap-3"
+                  className="mwx-row is-assistant"
                   aria-live="polite"
                   aria-label="Luna travaille"
                 >
-                  <span className="mt-0.5 flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full border border-violet-500/30 bg-violet-500/10">
-                    <LunaMark className="h-4 w-4" />
+                  <span className="mwx-avatar is-busy">
+                    <LunaMark className="size-[18px]" />
                   </span>
-                  <div className="max-w-full space-y-2 rounded-xl rounded-tl-sm border border-zinc-800 bg-zinc-925 px-4 py-3 sm:min-w-72">
-                    <div className="flex items-center gap-2">
-                      <Loader2
-                        className="h-4 w-4 animate-spin text-violet-400"
-                        aria-hidden="true"
-                      />
-                      <span className="text-[13px] text-zinc-400">
-                        {thinkingMode === "thinking"
-                          ? "Thinking · Luna analyse et vérifie…"
-                          : "Luna utilise ses outils Roblox…"}
+                  <div className="mwx-thinking">
+                    <div className="mwx-thinking-head">
+                      <span className="mwx-dots" aria-hidden="true">
+                        <i />
+                        <i />
+                        <i />
                       </span>
+                      <strong>
+                        {thinkingMode === "thinking"
+                          ? "Thinking · analyse approfondie"
+                          : "Luna travaille sur ton projet"}
+                      </strong>
                     </div>
+                    <p>
+                      {latestActivity?.status === "running"
+                        ? latestActivity.label
+                        : thinkingMode === "thinking"
+                          ? "Luna vérifie les hypothèses et prépare son plan…"
+                          : "Luna orchestre ses outils Roblox et prépare sa réponse…"}
+                    </p>
                   </div>
                 </div>
               ) : null}
             </div>
+          </div>
 
+          <div className="mwx-dock">
             <form
-              className="agent-composer"
+              className="mwx-composer"
               onSubmit={(e) => {
                 e.preventDefault();
                 void send(input);
               }}
             >
-              <div className="agent-composer-row">
-                <Textarea
+              <div className="mwx-composer-box">
+                <textarea
                   ref={composer}
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
@@ -922,82 +843,88 @@ export function MissionView({ onMenu }: { onMenu: () => void }) {
                       void send(input);
                     }
                   }}
-                  placeholder="Décris le jeu, le système ou le bug. Luna prépare un plan avant d’agir."
-                  className="agent-input min-h-12 flex-1 resize-none border-0 bg-transparent px-1 py-2 text-[14px] leading-relaxed shadow-none focus-visible:ring-0"
+                  placeholder="Décris ton idée, ton système ou ton bug…"
+                  className="mwx-textarea"
+                  rows={2}
                   maxLength={4000}
                   aria-label="Message pour Luna"
                 />
-                <Button
-                  type="submit"
-                  size="icon"
-                  disabled={!input.trim() || busy || loadingHistory}
-                  className="agent-send"
-                  aria-label="Envoyer le message"
-                >
-                  <SendHorizontal className="h-4 w-4" aria-hidden="true" />
-                </Button>
-              </div>
-              <div className="agent-tools">
-                <Button
-                  variant={
-                    thinkingMode === "thinking" ? "secondary" : "outline"
-                  }
-                  size="sm"
-                  disabled={busy}
-                  aria-pressed={thinkingMode === "thinking"}
-                  aria-label="Mode Thinking"
-                  title="Réflexion renforcée — peut prendre plus de temps et de crédits"
-                  className="h-8 gap-1.5 text-xs"
-                  onClick={() => {
-                    const mode =
-                      thinkingMode === "thinking" ? "standard" : "thinking";
-                    setThinkingMode(mode);
-                    try {
-                      localStorage.setItem("luna-thinking", mode);
-                    } catch {
-                      /* optional */
+                <div className="mwx-composer-bar">
+                  <button
+                    type="button"
+                    className="mwx-mode-btn"
+                    aria-pressed={thinkingMode === "thinking"}
+                    aria-label="Mode Thinking"
+                    title="Réflexion renforcée — peut prendre plus de temps"
+                    disabled={busy}
+                    onClick={() => {
+                      const mode =
+                        thinkingMode === "thinking" ? "standard" : "thinking";
+                      setThinkingMode(mode);
+                      try {
+                        localStorage.setItem("luna-thinking", mode);
+                      } catch {
+                        /* optional */
+                      }
+                    }}
+                  >
+                    <BrainCircuit size={14} /> Thinking
+                  </button>
+                  <button
+                    type="button"
+                    className="mwx-icon-btn"
+                    aria-label="Sons des étapes"
+                    aria-pressed={soundEnabled}
+                    title={
+                      soundEnabled
+                        ? "Couper les sons des étapes"
+                        : "Activer les sons des étapes"
                     }
-                  }}
-                >
-                  <BrainCircuit className="h-3.5 w-3.5" /> Thinking
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="h-8 w-8"
-                  aria-label="Sons des étapes"
-                  aria-pressed={soundEnabled}
-                  title={
-                    soundEnabled
-                      ? "Couper les sons des étapes"
-                      : "Activer les sons des étapes"
-                  }
-                  onClick={() => {
-                    if (!soundEnabled) unlock();
-                    const enabled = !soundEnabled;
-                    setSoundEnabled(enabled);
-                    try {
-                      localStorage.setItem(
-                        "luna-step-sounds",
-                        enabled ? "on" : "off",
-                      );
-                    } catch {
-                      /* optional */
-                    }
-                  }}
-                >
-                  {soundEnabled ? (
-                    <Volume2 className="h-4 w-4" />
-                  ) : (
-                    <VolumeX className="h-4 w-4" />
-                  )}
-                </Button>
-                <ModelIndicator />
+                    onClick={() => {
+                      if (!soundEnabled) unlock();
+                      const enabled = !soundEnabled;
+                      setSoundEnabled(enabled);
+                      try {
+                        localStorage.setItem(
+                          "luna-step-sounds",
+                          enabled ? "on" : "off",
+                        );
+                      } catch {
+                        /* optional */
+                      }
+                    }}
+                  >
+                    {soundEnabled ? (
+                      <Volume2 size={15} />
+                    ) : (
+                      <VolumeX size={15} />
+                    )}
+                  </button>
+                  <div className="mwx-model">
+                    <ModelIndicator />
+                  </div>
+                  <span className="mwx-spacer" />
+                  <span className="mwx-hint">
+                    Entrée pour envoyer · Maj+Entrée pour une ligne
+                  </span>
+                  <button
+                    type="submit"
+                    className="mwx-send"
+                    disabled={!input.trim() || busy || loadingHistory}
+                    aria-label="Envoyer le message"
+                  >
+                    <ArrowUp size={17} aria-hidden="true" />
+                  </button>
+                </div>
               </div>
             </form>
+            <p className="mwx-footnote">
+              <ShieldCheck size={12} /> Luna prépare un plan et attend ton
+              accord avant chaque modification dans Studio.
+            </p>
           </div>
-        }
-      />
+        </div>
+      </MissionWorkspace>
       <StudioDialog
         open={studioOpen}
         onOpenChange={setStudioOpen}

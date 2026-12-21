@@ -59,7 +59,7 @@ async function readStudio(action: "hierarchy" | "script", chemin?: string) {
   return data.content as string;
 }
 
-function Journal({
+export function StudioJournal({
   activity,
   logs,
   offline,
@@ -401,7 +401,7 @@ export function StudioDesk({
               )}
             </div>
           )}
-          <Journal
+          <StudioJournal
             activity={activity}
             logs={sample?.logs ?? (live ? logs.data : []) ?? []}
             offline={!sample && !live}
