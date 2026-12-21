@@ -1,4 +1,4 @@
-import { ArrowRight, Check, ChevronDown, Play } from "lucide-react";
+import { ArrowRight, Check, Gamepad2, Play } from "lucide-react";
 import { useLunaStore } from "@/hooks/use-luna-store";
 import { Island } from "./island";
 
@@ -6,47 +6,44 @@ export function Hero() {
   const open = useLunaStore((s) => s.setAuthDialogOpen);
 
   return (
-    <section className="luna-hero luna-width">
-      <div className="luna-hero-copy">
-        <span className="luna-eyebrow"><i /> Luna Agent · Roblox Studio</span>
+    <section className="roblox-hero luna-width">
+      <div className="roblox-hero-copy">
+        <span className="roblox-kicker"><i /> Créateur IA pour Roblox Studio</span>
         <h1>
-          De l’idée au
-          <span>jeu jouable.</span>
+          Imagine un monde.
+          <span>Luna le construit.</span>
         </h1>
         <p>
-          Luna pense, construit et vérifie ton expérience Roblox. Scripts, interface,
-          monde 3D, gameplay, VFX et export .rbxlx — dans un seul agent créatif.
+          Décris ton idée comme tu le ferais à un ami. Luna crée les scripts,
+          construit le décor, ajoute les mécaniques et te prépare un vrai jeu Roblox.
         </p>
 
-        <div className="luna-hero-actions">
-          <button className="luna-primary-button" onClick={() => open(true)}>
-            <Play size={16} fill="currentColor" />
-            Commencer gratuitement
-            <ArrowRight size={16} />
+        <div className="roblox-hero-actions">
+          <button className="roblox-play-button" onClick={() => open(true)}>
+            <Play size={17} fill="currentColor" />
+            Créer mon monde
+            <ArrowRight size={17} />
           </button>
-          <a href="#fonctionnalites">
-            Découvrir Luna <ChevronDown size={15} />
+          <a href="#missions">
+            <Gamepad2 size={17} />
+            Voir les missions
           </a>
         </div>
 
-        <div className="luna-proof-row">
-          <span><Check size={13} /> Aucun modèle à configurer</span>
-          <span><Check size={13} /> Plan accepté avant action</span>
-          <span><Check size={13} /> Export Roblox réel</span>
+        <div className="roblox-checks">
+          <span><Check size={14} /> Plan avant chaque action</span>
+          <span><Check size={14} /> Luau prêt pour Studio</span>
+          <span><Check size={14} /> Export .rbxlx réel</span>
         </div>
       </div>
 
-      <div className="luna-hero-stage">
+      <div className="roblox-hero-stage">
         <Island />
-        <div className="stage-float stage-float-one">
-          <small>ÉTAPE 03</small>
-          <strong>World build</strong>
-          <span>300 objets · 12 scripts</span>
-        </div>
-        <div className="stage-float stage-float-two">
-          <i />
-          <span>Plan validé</span>
-          <strong>Prêt pour Studio</strong>
+        <div className="roblox-quest-bubble">
+          <span>MISSION ACTIVE</span>
+          <strong>Construire le portail astral</strong>
+          <div><i /><i /><i /><i /></div>
+          <small>3 / 4 étapes terminées</small>
         </div>
       </div>
     </section>

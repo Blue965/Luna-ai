@@ -1,41 +1,62 @@
-import { Box, Code2, Sparkles, Zap } from "lucide-react";
+import { Box, Code2, Gamepad2, Sparkles } from "lucide-react";
 
 export function Island() {
   return (
-    <figure className="luna-world-stage" aria-label="Interface Luna Agent pour Roblox Studio">
-      <div className="world-stage-top">
-        <span><Box size={14} /> Luna World Engine</span>
-        <span className="world-stage-live"><i /> Live build</span>
+    <figure className="roblox-world" aria-label="Monde Roblox construit par Luna">
+      <div className="roblox-world-toolbar">
+        <span><i /> Luna Studio</span>
+        <span>Mission · Monde astral</span>
       </div>
 
-      <div className="world-stage-viewport">
-        <div className="world-grid" />
-        <div className="world-orbit world-orbit-one" />
-        <div className="world-orbit world-orbit-two" />
-        <div className="world-core">
-          <span className="world-core-glow" />
-          <Sparkles size={30} />
-        </div>
-        <div className="world-chip world-chip-code">
-          <Code2 size={14} />
-          <span><b>Luau</b> 12 scripts</span>
-        </div>
-        <div className="world-chip world-chip-vfx">
-          <Zap size={14} />
-          <span><b>VFX</b> 8 effets</span>
-        </div>
-        <div className="world-chip world-chip-world">
-          <Box size={14} />
-          <span><b>World</b> 300 objets</span>
-        </div>
+      <div className="roblox-sky">
+        <span className="sky-sun" />
+        <span className="sky-cloud sky-cloud-one" />
+        <span className="sky-cloud sky-cloud-two" />
+        <span className="sky-star sky-star-one">✦</span>
+        <span className="sky-star sky-star-two">✦</span>
       </div>
 
-      <figcaption className="world-stage-bottom">
-        <div>
-          <small>MISSION EN COURS</small>
-          <strong>Portail astral · zone 01</strong>
+      <div className="roblox-island">
+        <div className="block-terrain terrain-back" />
+        <div className="block-terrain terrain-main" />
+        <div className="block-terrain terrain-front" />
+
+        <div className="block-path path-one" />
+        <div className="block-path path-two" />
+        <div className="block-path path-three" />
+
+        <div className="roblox-portal">
+          <span className="portal-ring portal-ring-one" />
+          <span className="portal-ring portal-ring-two" />
+          <span className="portal-core"><Sparkles size={22} /></span>
         </div>
-        <span>94%</span>
+
+        <div className="roblox-tree tree-one"><i /><b /></div>
+        <div className="roblox-tree tree-two"><i /><b /></div>
+        <div className="roblox-tree tree-three"><i /><b /></div>
+
+        <div className="roblox-character">
+          <span className="character-head" />
+          <span className="character-body" />
+          <span className="character-arm character-arm-left" />
+          <span className="character-arm character-arm-right" />
+          <span className="character-leg character-leg-left" />
+          <span className="character-leg character-leg-right" />
+        </div>
+
+        <div className="world-object object-crystal"><i /><b /></div>
+        <div className="world-object object-chest"><i /><b /></div>
+      </div>
+
+      <div className="roblox-hud">
+        <div><Gamepad2 size={15} /><span><b>Jeu jouable</b> Boucle active</span></div>
+        <div><Code2 size={15} /><span><b>12 scripts</b> Serveur + client</span></div>
+        <div><Box size={15} /><span><b>300 objets</b> Monde construit</span></div>
+      </div>
+
+      <figcaption>
+        <span>MONDE LUNA · ZONE 01</span>
+        <strong>Portail astral</strong>
       </figcaption>
     </figure>
   );

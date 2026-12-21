@@ -8,28 +8,24 @@ export function LandingNav() {
   const [mobileOpen, setMobileOpen] = useState(false);
 
   return (
-    <header className="luna-nav">
+    <header className="roblox-nav">
       <nav className="luna-width" aria-label="Navigation principale">
         <a href="#" aria-label="Accueil Luna AI">
           <LunaLogo className="text-lg" markClassName="size-8" />
         </a>
-
-        <div className="luna-nav-links">
-          <a href="#fonctionnalites">Agent</a>
+        <div className="roblox-nav-links">
           <a href="#missions">Missions</a>
-          <a href="#pipeline">Pipeline</a>
-          <a href="#comment-ca-marche">Comment ça marche</a>
+          <a href="#fonctionnalites">Pouvoirs</a>
+          <a href="#pipeline">Comment ça marche</a>
         </div>
-
-        <div className="luna-nav-actions">
-          <span className="luna-nav-status"><i /> Système opérationnel</span>
+        <div className="roblox-nav-actions">
+          <span><i /> Luna est prête</span>
           <button onClick={() => open(true)}>
-            Ouvrir Luna <ArrowUpRight size={15} />
+            Entrer dans Luna <ArrowUpRight size={15} />
           </button>
         </div>
-
         <button
-          className="luna-mobile-toggle"
+          className="roblox-menu-toggle"
           onClick={() => setMobileOpen((value) => !value)}
           aria-label="Ouvrir le menu"
           aria-expanded={mobileOpen}
@@ -37,14 +33,12 @@ export function LandingNav() {
           {mobileOpen ? <X size={20} /> : <Menu size={20} />}
         </button>
       </nav>
-
       {mobileOpen ? (
-        <div className="luna-mobile-menu">
-          <a href="#fonctionnalites" onClick={() => setMobileOpen(false)}>Agent</a>
+        <div className="roblox-mobile-menu">
           <a href="#missions" onClick={() => setMobileOpen(false)}>Missions</a>
-          <a href="#pipeline" onClick={() => setMobileOpen(false)}>Pipeline</a>
-          <a href="#comment-ca-marche" onClick={() => setMobileOpen(false)}>Comment ça marche</a>
-          <button onClick={() => open(true)}>Ouvrir Luna <ArrowUpRight size={15} /></button>
+          <a href="#fonctionnalites" onClick={() => setMobileOpen(false)}>Pouvoirs</a>
+          <a href="#pipeline" onClick={() => setMobileOpen(false)}>Comment ça marche</a>
+          <button onClick={() => open(true)}>Entrer dans Luna <ArrowUpRight size={15} /></button>
         </div>
       ) : null}
     </header>
