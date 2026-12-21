@@ -28,7 +28,7 @@ export function aiProviderLabel(): AiProviderId {
   return availableProvider();
 }
 
-const GATEWAY_MODEL = "xkiro/qwen/qwen3.8-max:free";
+const GATEWAY_MODEL = "requesty/gpt-6-luna";
 
 /** Consignes communes : qualité des builds UI et du Luau, ajoutées à chaque assistant. */
 const QUALITY_GUIDE = `
@@ -109,7 +109,7 @@ async function callOpenAiCompatible(
       model,
       messages: [{ role: "system", content: system }, ...messages],
       temperature: 0.25,
-      max_tokens: 8192,
+      max_tokens: mode === "thinking" ? 32768 : 16384,
       ...(mode === "thinking" ? { reasoning_effort: "high" } : {}),
     }),
     signal: AbortSignal.timeout(90_000),
@@ -203,6 +203,13 @@ export async function callLuna(
     attempts.push({
       provider: "requesty",
       run: () => callOpenAiCompatible("https://router.requesty.ai/v1", requestyKey, model.slice(9), fullSystem, messages, thinkingMode),
+    });
+  }
+
+  if (model.startsWith("requesty/") && requestyKey) {
+    attempts.push({
+      provider: "requesty",
+      run: () => callOpenAiCompatible("https://router.requesty.ai/v1", requestyKey, "google/gemma-4-31b-it", fullSystem, messages, thinkingMode),
     });
   }
 

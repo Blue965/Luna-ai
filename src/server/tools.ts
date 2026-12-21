@@ -230,6 +230,36 @@ async function toolCreerFichierJeu(args: Record<string, unknown>, ctx: ToolConte
     const detail = parsed.error.issues[0]?.message ?? "Structure du jeu invalide.";
     return { ok: false, isError: true, label: "Export du jeu refusé", detail, data: { succes: false, erreur: detail } };
   }
+  const spec = parsed.data;
+  const scriptTypes = new Set(spec.scripts.map((script) => script.type));
+  const modelNames = new Set(spec.parts.map((part) => part.modele).filter(Boolean));
+  const scriptChars = spec.scripts.reduce((total, script) => total + script.code.length, 0);
+  const qualityIssues: string[] = [];
+  if (spec.scripts.length < 4) qualityIssues.push("au moins 4 scripts complets (serveur, client, UI et systèmes)");
+  if (spec.parts.length < 40) qualityIssues.push("au moins 40 éléments de scène");
+  if (!scriptTypes.has("Script")) qualityIssues.push("un Script serveur autoritaire");
+  if (!scriptTypes.has("LocalScript")) qualityIssues.push("un LocalScript pour l'interface ou les contrôles");
+  if (modelNames.size < 3) qualityIssues.push("au moins 3 modèles 3D regroupés");
+  if (scriptChars < 12_000) qualityIssues.push("plus de code réel, sans TODO ni fonctions vides");
+
+  if (qualityIssues.length > 0) {
+    return {
+      ok: false,
+      isError: true,
+      label: "Jeu trop léger pour un export complet",
+      detail: `Ajoute ${qualityIssues.join(", ")}.`,
+      data: {
+        succes: false,
+        erreur: `Export refusé par le contrôle qualité Luna : ${qualityIssues.join("; ")}.`,
+        score: {
+          scripts: spec.scripts.length,
+          elements: spec.parts.length,
+          modeles: modelNames.size,
+          caracteresCode: scriptChars,
+        },
+      },
+    };
+  }
   try {
     const game = await createGameExport(ctx, parsed.data);
     return {

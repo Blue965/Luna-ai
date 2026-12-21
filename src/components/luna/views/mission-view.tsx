@@ -17,6 +17,7 @@ import {
   MonitorPlay,
   Plus,
   SendHorizontal,
+  Sparkles,
   Wrench,
   Volume2,
   VolumeX,
@@ -585,14 +586,24 @@ export function MissionView() {
         ) : null}
       </div>
 
-      {/* Zone de saisie */}
-      <div className="mt-4 shrink-0 rounded-xl border border-zinc-800 bg-zinc-925 p-3">
+      {/* Zone de saisie — agent créatif */}
+      <div className="mt-4 shrink-0 rounded-2xl border border-violet-500/25 bg-gradient-to-b from-zinc-900 to-zinc-950 p-3 shadow-[0_-12px_60px_-35px_rgba(139,92,246,.55)]">
+        <div className="flex items-center gap-2 px-2 pb-2">
+          <span className="relative flex h-2 w-2">
+            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-violet-400 opacity-40" />
+            <span className="relative inline-flex h-2 w-2 rounded-full bg-violet-400" />
+          </span>
+          <span className="text-[11px] font-semibold uppercase tracking-[0.16em] text-violet-300">Luna Agent</span>
+          <span className="text-[11px] text-zinc-600">·</span>
+          <span className="text-[11px] text-zinc-500">Plan + outils Roblox + export .rbxlx</span>
+          <Sparkles className="ml-auto h-3.5 w-3.5 text-violet-400" aria-hidden="true" />
+        </div>
         <form
           onSubmit={(e) => {
             e.preventDefault();
             void send(input);
           }}
-          className="flex items-end gap-2"
+          className="flex items-end gap-2 rounded-xl border border-zinc-800/80 bg-black/25 px-2 py-2 transition-colors focus-within:border-violet-500/40 focus-within:bg-black/35"
         >
           <Textarea
             value={input}
@@ -604,22 +615,27 @@ export function MissionView() {
               }
             }}
             placeholder="Ex : fais-moi un plan pour ajouter un système de quêtes quotidiennes…"
-            className="min-h-11 flex-1 resize-none border-0 bg-transparent px-2 py-2.5 text-[13.5px] placeholder:text-zinc-600 focus-visible:ring-0"
+            className="min-h-12 flex-1 resize-none border-0 bg-transparent px-2 py-3 text-[14px] leading-relaxed placeholder:text-zinc-600 focus-visible:ring-0"
             maxLength={4000}
             aria-label="Message pour Luna"
           />
-          <Button
-            type="submit"
-            size="icon"
-            disabled={!input.trim() || busy}
-            className="mb-1 h-10 w-10 shrink-0 bg-violet-600 text-white hover:bg-violet-500"
-            aria-label="Envoyer le message"
-          >
-            <SendHorizontal className="h-4 w-4" aria-hidden="true" />
-          </Button>
+          <div className="flex shrink-0 items-center gap-1.5 pb-1">
+            <span className="hidden rounded-md border border-zinc-800 bg-zinc-900/80 px-2 py-1 text-[10.5px] text-zinc-500 sm:inline">
+              Agent
+            </span>
+            <Button
+              type="submit"
+              size="icon"
+              disabled={!input.trim() || busy}
+              className="h-10 w-10 shrink-0 rounded-xl bg-violet-600 text-white shadow-lg shadow-violet-950/40 hover:bg-violet-500"
+              aria-label="Envoyer le message"
+            >
+              <SendHorizontal className="h-4 w-4" aria-hidden="true" />
+            </Button>
+          </div>
         </form>
-        <p className="px-2 pb-1 pt-1 text-[11px] text-zinc-600">
-          Entrée pour envoyer · Maj+Entrée pour un retour à la ligne · Luna propose un plan avant les grosses tâches
+        <p className="px-2 pb-1 pt-2 text-[10.5px] text-zinc-600">
+          Entrée pour envoyer · Maj+Entrée pour aller à la ligne · Luna demande ton accord avant toute modification
         </p>
       </div>
 

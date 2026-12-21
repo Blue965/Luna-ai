@@ -25,6 +25,7 @@ export type AiProviderId = "lovable" | "xkiro" | "groq" | "requesty" | "cohere" 
 
 /** Préférences d'interface stockées côté compte (JSON). */
 export const BUILTIN_MODELS = [
+  { id: "requesty/gpt-6-luna", label: "GPT-6 Luna", note: "Requesty — modèle phare pour les jeux complexes" },
   { id: "xkiro/qwen/qwen3.8-max:free", label: "Qwen 3.8 Max Free", note: "xKiro — gratuit, puissant pour le code" },
   { id: "groq/openai/gpt-oss-120b", label: "GPT OSS 120B", note: "Groq — très rapide, excellent pour le code" },
   { id: "groq/llama-3.3-70b-versatile", label: "Llama 3.3 70B", note: "Groq — polyvalent et rapide" },
@@ -32,7 +33,7 @@ export const BUILTIN_MODELS = [
   { id: "cohere/command-a-03-2025", label: "Command A", note: "Cohere — raisonnement et systèmes" },
 ] as const;
 export type BuiltinModelId = (typeof BUILTIN_MODELS)[number]["id"];
-export const DEFAULT_BUILTIN_MODEL: BuiltinModelId = "xkiro/qwen/qwen3.8-max:free";
+export const DEFAULT_BUILTIN_MODEL: BuiltinModelId = "requesty/gpt-6-luna";
 
 export interface UserPreferences {
   defaultLevel: ScriptLevel;
