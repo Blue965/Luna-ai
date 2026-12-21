@@ -192,11 +192,15 @@ export function StudioDialog({
 /**
  * Le plugin doit joindre l'adresse publique du site : l'aperçu de l'éditeur
  * est protégé et refuserait les requêtes de Studio.
+ * On utilise l'origine publiée seulement pour les préviews Lovable ;
+ * en développement local on retourne l'origine courante.
  */
 const PUBLISHED_ORIGIN = "https://project--4606e02d-20c8-4759-a4cc-5e01d9e030c6.lovable.app";
 function pluginOrigin(): string {
   if (typeof window === "undefined") return PUBLISHED_ORIGIN;
   const { origin, hostname } = window.location;
-  if (hostname.includes("id-preview--") || hostname.includes("lovableproject.com") || hostname === "localhost") return PUBLISHED_ORIGIN;
-  return origin;
+  // En développement local ou sur les préviews Lovable, on garde l'origine courante
+  // (au lieu d'utiliser l'origine published qui pointe vers un projet spécifique).
+  if (hostname === "localhost" || hostname.includes("id-preview--") || hostname.includes("lovableproject.com")) return origin;
+  return PUBLISHED_ORIGIN;
 }
