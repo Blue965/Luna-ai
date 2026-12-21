@@ -155,7 +155,7 @@ export function StudioDialog({
         <div className="flex flex-wrap gap-2">
           <Button asChild className="h-9 flex-1 gap-2 bg-violet-600 text-white hover:bg-violet-500">
             <a
-              href={`/api/public/studio/plugin?origin=${encodeURIComponent(pluginOrigin())}`}
+              href={`/api/public/plugin?origin=${encodeURIComponent(pluginOrigin())}`}
               download="LunaStudio.lua"
               aria-label="Télécharger le plugin Luna Studio"
             >
@@ -195,7 +195,7 @@ export function StudioDialog({
  * On utilise l'origine publiée seulement pour les préviews Lovable ;
  * en développement local on retourne l'origine courante.
  */
-const PUBLISHED_ORIGIN = "https://project--4606e02d-20c8-4759-a4cc-5e01d9e030c6.lovable.app";
+const PUBLISHED_ORIGIN = "https://luna-studio-ai.vercel.app";
 function pluginOrigin(): string {
   if (typeof window === "undefined") return PUBLISHED_ORIGIN;
   const { origin, hostname } = window.location;
