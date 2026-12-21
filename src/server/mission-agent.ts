@@ -86,11 +86,21 @@ export interface MissionTurnOutput {
   demo: boolean;
 }
 
+export interface MissionTurnCallbacks {
+  /** Fragments de la réponse finale en markdown naturel (jamais le JSON d'outil). */
+  onDelta?: (text: string) => void;
+  /** Outil terminé pendant le tour (progression live). */
+  onActivity?: (activity: MissionActivity) => void;
+}
+
 /* ------------------------------------------------------------------ */
 /* Boucle principale                                                   */
 /* ------------------------------------------------------------------ */
 
-export async function runMissionTurn(input: MissionTurnInput): Promise<MissionTurnOutput> {
+export async function runMissionTurn(
+  input: MissionTurnInput,
+  callbacks: MissionTurnCallbacks = {},
+): Promise<MissionTurnOutput> {
   const ctx: ToolContext = { userId: input.userId, conversationId: input.conversationId };
   const activity: MissionActivity[] = [];
 
@@ -126,11 +136,38 @@ export async function runMissionTurn(input: MissionTurnInput): Promise<MissionTu
   let demo = false;
 
   for (let iteration = 0; iteration < MAX_ITERATIONS; iteration++) {
+    // Filtrage live : on retient le début du flux tant qu'on ne sait pas si
+    // le modèle appelle un outil (JSON) ou rédige la réponse finale (markdown).
+    // Seul le texte naturel est transmis en streaming au client.
+    let probe = "";
+    let streaming = false;
+    let streamBlocked = false;
+    const forwardDelta = (delta: string) => {
+      if (!callbacks.onDelta || streamBlocked || !delta) return;
+      probe += delta;
+      const trimmed = probe.trimStart();
+      if (!trimmed) return;
+      if (!streaming) {
+        if (trimmed.startsWith("{") || trimmed.startsWith("`") || probe.includes('{"action"')) {
+          streamBlocked = true;
+          return;
+        }
+        streaming = true;
+        callbacks.onDelta(trimmed);
+        return;
+      }
+      if (probe.includes('{"action"')) {
+        streamBlocked = true;
+        return;
+      }
+      callbacks.onDelta(delta);
+    };
     const aiResult = await callLuna(
       systemPrompt,
       messages,
       input.builtinModel,
-      input.thinkingMode ?? "standard"
+      input.thinkingMode ?? "standard",
+      callbacks.onDelta ? forwardDelta : undefined
     );
     provider = aiResult.provider;
     demo = aiResult.demo;
@@ -163,6 +200,7 @@ export async function runMissionTurn(input: MissionTurnInput): Promise<MissionTu
         ctx
       );
       activity.push(act);
+      callbacks.onActivity?.(act);
       messages.push({ role: "assistant", content: aiResult.content.slice(0, 4000) });
       messages.push({
         role: "user",

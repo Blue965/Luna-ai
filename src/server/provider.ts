@@ -55,7 +55,13 @@ export class AiGatewayError extends Error {
 }
 
 /** Appel au modèle intégré (Lovable AI), en streaming consommé côté serveur. */
-async function callGateway(system: string, messages: AiMessage[], model: string = GATEWAY_MODEL, mode: ThinkingMode = "standard"): Promise<string> {
+async function callGateway(
+  system: string,
+  messages: AiMessage[],
+  model: string = GATEWAY_MODEL,
+  mode: ThinkingMode = "standard",
+  onDelta?: (delta: string) => void,
+): Promise<string> {
   const payload = { messages: [{ role: "system" as const, content: system }, ...messages], reasoning_effort: reasoningEffort(mode) };
   try {
     const stream = await (() => {
@@ -70,7 +76,13 @@ async function callGateway(system: string, messages: AiMessage[], model: string 
     })();
     let content = "";
     for await (const event of stream) {
-      if ("choices" in event) content += event.choices[0]?.delta.content ?? "";
+      if ("choices" in event) {
+        const delta = event.choices[0]?.delta.content ?? "";
+        if (delta) {
+          content += delta;
+          onDelta?.(delta);
+        }
+      }
     }
     if (!content.trim()) throw new AiGatewayError(502, "Réponse du modèle vide.");
     return content;
@@ -91,6 +103,21 @@ interface OpenAiCompatibleResponse {
   error?: { message?: string };
 }
 
+/** Texte d'un delta OpenAI (chaîne ou tableau de parties texte). */
+function deltaContent(delta: unknown): string {
+  if (typeof delta === "string") return delta;
+  if (Array.isArray(delta)) {
+    return delta
+      .map((part) =>
+        part && typeof part === "object" && "text" in part && typeof (part as { text?: unknown }).text === "string"
+          ? (part as { text: string }).text
+          : "",
+      )
+      .join("");
+  }
+  return "";
+}
+
 async function callOpenAiCompatible(
   baseUrl: string,
   apiKey: string,
@@ -98,6 +125,7 @@ async function callOpenAiCompatible(
   system: string,
   messages: AiMessage[],
   mode: ThinkingMode,
+  onDelta?: (delta: string) => void,
 ): Promise<string> {
   const response = await fetch(`${baseUrl}/chat/completions`, {
     method: "POST",
@@ -111,15 +139,72 @@ async function callOpenAiCompatible(
       temperature: 0.25,
       max_tokens: mode === "thinking" ? 32768 : 16384,
       ...(mode === "thinking" ? { reasoning_effort: "high" } : {}),
+      ...(onDelta ? { stream: true } : {}),
     }),
-    signal: AbortSignal.timeout(90_000),
+    signal: AbortSignal.timeout(onDelta ? 180_000 : 90_000),
   });
+
+  const contentType = response.headers.get("content-type") ?? "";
+  if (onDelta && response.ok && contentType.includes("text/event-stream") && response.body) {
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let content = "";
+    let streamError: string | null = null;
+
+    const handleLine = (line: string) => {
+      const trimmed = line.trim();
+      if (!trimmed.startsWith("data:")) return;
+      const payload = trimmed.slice(5).trim();
+      if (!payload || payload === "[DONE]") return;
+      try {
+        const parsed = JSON.parse(payload) as {
+          choices?: Array<{ delta?: { content?: unknown } }>;
+          error?: { message?: string };
+        };
+        if (parsed.error?.message) {
+          streamError = parsed.error.message;
+          return;
+        }
+        const text = deltaContent(parsed.choices?.[0]?.delta?.content);
+        if (text) {
+          content += text;
+          onDelta(text);
+        }
+      } catch {
+        /* Ligne SSE non JSON : ignorée. */
+      }
+    };
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let newline = buffer.indexOf("\n");
+      while (newline !== -1) {
+        handleLine(buffer.slice(0, newline).replace(/\r$/, ""));
+        buffer = buffer.slice(newline + 1);
+        newline = buffer.indexOf("\n");
+      }
+      if (streamError) break;
+    }
+    buffer += decoder.decode();
+    if (!streamError && buffer.trim()) handleLine(buffer);
+    if (streamError) {
+      await reader.cancel().catch(() => undefined);
+      throw new AiGatewayError(502, streamError);
+    }
+    if (!content.trim()) throw new AiGatewayError(502, "Réponse du modèle vide.");
+    return content;
+  }
+
   const data = (await response.json().catch(() => null)) as OpenAiCompatibleResponse | null;
   if (!response.ok || data?.error) {
     throw new AiGatewayError(response.status, data?.error?.message ?? `Le fournisseur IA a répondu ${response.status}.`);
   }
   const content = data?.choices?.[0]?.message?.content;
   if (!content?.trim()) throw new AiGatewayError(502, "Réponse du modèle vide.");
+  onDelta?.(content);
   return content;
 }
 
@@ -129,6 +214,7 @@ async function callCohere(
   system: string,
   messages: AiMessage[],
   mode: ThinkingMode,
+  onDelta?: (delta: string) => void,
 ): Promise<string> {
   const response = await fetch("https://api.cohere.com/v2/chat", {
     method: "POST",
@@ -157,6 +243,7 @@ async function callCohere(
   }
   const content = data?.message?.content?.map((part) => part.text ?? "").join("") ?? "";
   if (!content.trim()) throw new AiGatewayError(502, "Réponse Cohere vide.");
+  onDelta?.(content);
   return content;
 }
 
@@ -172,10 +259,14 @@ export async function callLuna(
   system: string,
   messages: AiMessage[],
   model: string = GATEWAY_MODEL,
-  thinkingMode: ThinkingMode = "standard"
+  thinkingMode: ThinkingMode = "standard",
+  onDelta?: (delta: string) => void
 ): Promise<AiCallResult> {
   const fullSystem = system + QUALITY_GUIDE + (thinkingMode === "thinking" ? THINKING_GUIDE : "");
-  const attempts: Array<{ provider: AiProviderId; run: () => Promise<string> }> = [];
+  const attempts: Array<{
+    provider: AiProviderId;
+    run: (emit?: (delta: string) => void) => Promise<string>;
+  }> = [];
   const xkiroKey = process.env.XKIRO_API_KEY;
   const groqKey = process.env.GROQ_API_KEY;
   const cohereKey = process.env.COHERE_API_KEY;
@@ -184,49 +275,64 @@ export async function callLuna(
   if (model.startsWith("xkiro/") && xkiroKey) {
     attempts.push({
       provider: "xkiro",
-      run: () => callOpenAiCompatible("https://api.xkiro.com/v1", xkiroKey, model.slice(6), fullSystem, messages, thinkingMode),
+      run: (emit) => callOpenAiCompatible("https://api.xkiro.com/v1", xkiroKey, model.slice(6), fullSystem, messages, thinkingMode, emit),
     });
   }
   if (model.startsWith("groq/") && groqKey) {
     attempts.push({
       provider: "groq",
-      run: () => callOpenAiCompatible("https://api.groq.com/openai/v1", groqKey, model.slice(5), fullSystem, messages, thinkingMode),
+      run: (emit) => callOpenAiCompatible("https://api.groq.com/openai/v1", groqKey, model.slice(5), fullSystem, messages, thinkingMode, emit),
     });
   }
   if (model.startsWith("cohere/") && cohereKey) {
     attempts.push({
       provider: "cohere",
-      run: () => callCohere(cohereKey, model.slice(7), fullSystem, messages, thinkingMode),
+      run: (emit) => callCohere(cohereKey, model.slice(7), fullSystem, messages, thinkingMode, emit),
     });
   }
   if (model.startsWith("requesty/") && requestyKey) {
     attempts.push({
       provider: "requesty",
-      run: () => callOpenAiCompatible("https://router.requesty.ai/v1", requestyKey, model.slice(9), fullSystem, messages, thinkingMode),
+      run: (emit) => callOpenAiCompatible("https://router.requesty.ai/v1", requestyKey, model.slice(9), fullSystem, messages, thinkingMode, emit),
     });
   }
 
   if (model.startsWith("requesty/") && requestyKey) {
     attempts.push({
       provider: "requesty",
-      run: () => callOpenAiCompatible("https://router.requesty.ai/v1", requestyKey, "google/gemma-4-31b-it", fullSystem, messages, thinkingMode),
+      run: (emit) => callOpenAiCompatible("https://router.requesty.ai/v1", requestyKey, "google/gemma-4-31b-it", fullSystem, messages, thinkingMode, emit),
     });
   }
 
-  if (!model.startsWith("xkiro/") && xkiroKey) attempts.push({ provider: "xkiro", run: () => callOpenAiCompatible("https://api.xkiro.com/v1", xkiroKey, "qwen/qwen3.8-max:free", fullSystem, messages, thinkingMode) });
-  if (!model.startsWith("groq/") && groqKey) attempts.push({ provider: "groq", run: () => callOpenAiCompatible("https://api.groq.com/openai/v1", groqKey, "llama-3.3-70b-versatile", fullSystem, messages, thinkingMode) });
-  if (!model.startsWith("requesty/") && requestyKey) attempts.push({ provider: "requesty", run: () => callOpenAiCompatible("https://router.requesty.ai/v1", requestyKey, "google/gemma-4-31b-it", fullSystem, messages, thinkingMode) });
-  if (!model.startsWith("cohere/") && cohereKey) attempts.push({ provider: "cohere", run: () => callCohere(cohereKey, "command-a-03-2025", fullSystem, messages, thinkingMode) });
-  if (process.env.LOVABLE_API_KEY) attempts.push({ provider: "lovable", run: () => callGateway(fullSystem, messages, "openai/gpt-6-astra", thinkingMode) });
+  if (!model.startsWith("xkiro/") && xkiroKey) attempts.push({ provider: "xkiro", run: (emit) => callOpenAiCompatible("https://api.xkiro.com/v1", xkiroKey, "qwen/qwen3.8-max:free", fullSystem, messages, thinkingMode, emit) });
+  if (!model.startsWith("groq/") && groqKey) attempts.push({ provider: "groq", run: (emit) => callOpenAiCompatible("https://api.groq.com/openai/v1", groqKey, "llama-3.3-70b-versatile", fullSystem, messages, thinkingMode, emit) });
+  if (!model.startsWith("requesty/") && requestyKey) attempts.push({ provider: "requesty", run: (emit) => callOpenAiCompatible("https://router.requesty.ai/v1", requestyKey, "google/gemma-4-31b-it", fullSystem, messages, thinkingMode, emit) });
+  if (!model.startsWith("cohere/") && cohereKey) attempts.push({ provider: "cohere", run: (emit) => callCohere(cohereKey, "command-a-03-2025", fullSystem, messages, thinkingMode, emit) });
+  if (process.env.LOVABLE_API_KEY) attempts.push({ provider: "lovable", run: (emit) => callGateway(fullSystem, messages, "openai/gpt-6-astra", thinkingMode, emit) });
 
   const errors: string[] = [];
   for (const attempt of attempts) {
+    let emitted = false;
     try {
-      const content = await attempt.run();
+      const content = await attempt.run(
+        onDelta
+          ? (delta) => {
+              emitted = true;
+              onDelta(delta);
+            }
+          : undefined
+      );
       return { content, provider: attempt.provider, demo: false };
     } catch (error) {
       errors.push(`${attempt.provider}: ${error instanceof Error ? error.message : "erreur inconnue"}`);
       console.warn("[Luna AI] fournisseur indisponible", attempt.provider, error);
+      // Un flux déjà commencé ne doit pas être rejoué chez un autre fournisseur
+      // (le texte serait dupliqué côté client).
+      if (emitted) {
+        throw error instanceof AiGatewayError
+          ? error
+          : new AiGatewayError(502, "La réponse du modèle s'est interrompue en cours de génération.");
+      }
     }
   }
 

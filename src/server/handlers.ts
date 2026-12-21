@@ -17,6 +17,7 @@ import { getSystemPrompt } from "@/server/prompts";
 import { AiGatewayError, callLuna, extractJsonObject, generateCreationImage, type AiMessage } from "@/server/provider";
 import { runMissionTurn, appendNewPlanMarkers } from "@/server/mission-agent";
 import { cleanHistory, conversationPlans } from "@/server/mission-serialize";
+import type { MissionStreamEvent } from "@/lib/mission-stream";
 import { listMissionActivities } from "@/server/mission-activities";
 import { appendNewGameMarkers, conversationGameExports } from "@/server/game-exports";
 import {
@@ -35,11 +36,60 @@ const ASSISTANTS: AssistantType[] = ["mission", "atelier", "clinique", "gameplay
 const asAssistant = (v: string): AssistantType => (ASSISTANTS.includes(v as AssistantType) ? (v as AssistantType) : "atelier");
 const now = () => new Date().toISOString();
 
-function aiError(error: unknown): Response {
-  if (error instanceof AiGatewayError) return Response.json({ error: error.message, code: "AI_ERROR" }, { status: error.status === 429 || error.status === 402 ? error.status : 502 });
+function aiErrorMessage(error: unknown): string {
+  if (error instanceof AiGatewayError) return error.message;
   console.error("[Luna AI]", error);
-  return Response.json({ error: "Erreur inattendue du serveur.", code: "SERVER_ERROR" }, { status: 500 });
+  return "Erreur inattendue du serveur.";
 }
+
+function aiError(error: unknown): Response {
+  const message = aiErrorMessage(error);
+  if (error instanceof AiGatewayError) return Response.json({ error: message, code: "AI_ERROR" }, { status: error.status === 429 || error.status === 402 ? error.status : 502 });
+  return Response.json({ error: message, code: "SERVER_ERROR" }, { status: 500 });
+}
+
+/** Réponse SSE pour le chat en direct (un événement JSON par ligne `data:`). */
+function sseResponse(run: (send: (event: MissionStreamEvent) => void) => Promise<void>): Response {
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      let closed = false;
+      const send = (event: MissionStreamEvent) => {
+        if (closed) return;
+        try {
+          controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
+        } catch {
+          closed = true;
+        }
+      };
+      try {
+        await run(send);
+      } catch (error) {
+        send({ type: "error", error: aiErrorMessage(error) });
+      } finally {
+        if (!closed) {
+          closed = true;
+          try {
+            controller.close();
+          } catch {
+            /* Flux déjà fermé par le client. */
+          }
+        }
+      }
+    },
+  });
+  return new Response(stream, {
+    headers: {
+      "Content-Type": "text/event-stream; charset=utf-8",
+      "Cache-Control": "no-cache, no-transform",
+      Connection: "keep-alive",
+      "X-Accel-Buffering": "no",
+    },
+  });
+}
+
+const wantsMissionStream = (request: Request) =>
+  (request.headers.get("accept") ?? "").includes("text/event-stream");
 
 function limited(key: string, what: string): Response | null {
   const limit = rateLimit(key, AI_RATE_LIMIT.limit, AI_RATE_LIMIT.windowMs);
@@ -237,7 +287,7 @@ export async function missionGet(request: Request): Promise<Response> {
   return Response.json(history);
 }
 
-async function finishTurn(conversationId: string, turnStart: Date, turn: Awaited<ReturnType<typeof runMissionTurn>>, closeRunning: boolean) {
+async function completeTurn(conversationId: string, turnStart: Date, turn: Awaited<ReturnType<typeof runMissionTurn>>, closeRunning: boolean): Promise<MissionChatResponse> {
   let reply = await appendNewPlanMarkers(conversationId, turn.reply, turnStart);
   reply = await appendNewGameMarkers(conversationId, reply, turnStart);
   await addMessages(conversationId, [{ role: "assistant", content: reply }]);
@@ -259,7 +309,11 @@ async function finishTurn(conversationId: string, turnStart: Date, turn: Awaited
   const plans = await conversationPlans(conversationId);
   const pending = plans.filter((p) => p.status === "proposed").at(-1) ?? null;
   const response: MissionChatResponse = { conversationId, reply, plans, activity: turn.activity, games: await conversationGameExports(conversationId), pendingPlanId: pending?.id ?? null, provider: turn.provider, demo: turn.demo };
-  return Response.json(response);
+  return response;
+}
+
+async function finishTurn(conversationId: string, turnStart: Date, turn: Awaited<ReturnType<typeof runMissionTurn>>, closeRunning: boolean): Promise<Response> {
+  return Response.json(await completeTurn(conversationId, turnStart, turn, closeRunning));
 }
 
 export async function missionPost(request: Request): Promise<Response> {
@@ -283,11 +337,32 @@ export async function missionPost(request: Request): Promise<Response> {
   }
   await addMessages(conversationId, [{ role: "user", content: message }]);
   const turnStart = new Date();
-  let turn;
-  try {
-    turn = await runMissionTurn({ userId: user.id, conversationId, history, userMessage: message, thinkingMode: input.thinkingMode, builtinModel: parsePreferences(JSON.stringify(user.preferences ?? {})).builtinModel });
-  } catch (e) { return aiError(e); }
-  return finishTurn(conversationId, turnStart, turn, false);
+  const builtinModel = parsePreferences(JSON.stringify(user.preferences ?? {})).builtinModel;
+  if (!wantsMissionStream(request)) {
+    let turn;
+    try {
+      turn = await runMissionTurn({ userId: user.id, conversationId, history, userMessage: message, thinkingMode: input.thinkingMode, builtinModel });
+    } catch (e) { return aiError(e); }
+    return finishTurn(conversationId, turnStart, turn, false);
+  }
+  return sseResponse(async (send) => {
+    send({ type: "conversation", conversationId });
+    let turn;
+    try {
+      turn = await runMissionTurn(
+        { userId: user.id, conversationId, history, userMessage: message, thinkingMode: input.thinkingMode, builtinModel },
+        {
+          onDelta: (text) => send({ type: "delta", text }),
+          onActivity: (activity) => send({ type: "activity", activity }),
+        }
+      );
+    } catch (e) {
+      send({ type: "error", error: aiErrorMessage(e) });
+      return;
+    }
+    const data = await completeTurn(conversationId, turnStart, turn, false);
+    send({ type: "done", data });
+  });
 }
 
 export async function missionPlan(request: Request): Promise<Response> {
@@ -311,15 +386,37 @@ export async function missionPlan(request: Request): Promise<Response> {
     ? `[Système] L'utilisateur a ACCEPTÉ le plan « ${plan.title} ». Exécute-le MAINTENANT, sans reproposer un plan : pour chaque étape, appelle maj_etape avec statut "en_cours", réalise le travail, puis maj_etape avec "terminee" ou "echouee". Insère les scripts en un lot ou, pour un fichier de jeu, appelle creer_fichier_jeu. Termine par terminer_plan et un bilan court des résultats réels. Si un export .rbxlx a été créé, ne régénère pas son code dans la réponse : le téléchargement contient déjà les scripts complets.`
     : `[Système] L'utilisateur a REFUSÉ le plan « ${plan.title} ».${cleanFeedback ? ` Son commentaire : « ${cleanFeedback} ».` : ""} Propose un plan corrigé avec propose_plan (ou demande les précisions manquantes), puis réponds brièvement.`;
   const turnStart = new Date();
-  let turn;
-  try {
-    turn = await runMissionTurn({ userId: user.id, conversationId, history, userMessage: modelMessage, thinkingMode, acceptedPlan: accepted, builtinModel: parsePreferences(JSON.stringify(user.preferences ?? {})).builtinModel });
-  } catch (e) {
-    // L'exécution a échoué : le plan ne doit pas rester bloqué « en cours ».
-    if (accepted) await supabaseAdmin.from("action_plans").update({ status: "cancelled", updated_at: now() }).eq("id", plan.id).eq("status", "accepted");
-    return aiError(e);
+  const builtinModel = parsePreferences(JSON.stringify(user.preferences ?? {})).builtinModel;
+  if (!wantsMissionStream(request)) {
+    let turn;
+    try {
+      turn = await runMissionTurn({ userId: user.id, conversationId, history, userMessage: modelMessage, thinkingMode, acceptedPlan: accepted, builtinModel });
+    } catch (e) {
+      // L'exécution a échoué : le plan ne doit pas rester bloqué « en cours ».
+      if (accepted) await supabaseAdmin.from("action_plans").update({ status: "cancelled", updated_at: now() }).eq("id", plan.id).eq("status", "accepted");
+      return aiError(e);
+    }
+    return finishTurn(conversationId, turnStart, turn, true);
   }
-  return finishTurn(conversationId, turnStart, turn, true);
+  return sseResponse(async (send) => {
+    send({ type: "conversation", conversationId });
+    let turn;
+    try {
+      turn = await runMissionTurn(
+        { userId: user.id, conversationId, history, userMessage: modelMessage, thinkingMode, acceptedPlan: accepted, builtinModel },
+        {
+          onDelta: (text) => send({ type: "delta", text }),
+          onActivity: (activity) => send({ type: "activity", activity }),
+        }
+      );
+    } catch (e) {
+      if (accepted) await supabaseAdmin.from("action_plans").update({ status: "cancelled", updated_at: now() }).eq("id", plan.id).eq("status", "accepted");
+      send({ type: "error", error: aiErrorMessage(e) });
+      return;
+    }
+    const data = await completeTurn(conversationId, turnStart, turn, true);
+    send({ type: "done", data });
+  });
 }
 
 export async function missionPlans(request: Request): Promise<Response> {

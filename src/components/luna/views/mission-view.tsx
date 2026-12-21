@@ -6,6 +6,7 @@
  *     mises à jour en direct pendant l'exécution.
  */
 import { apiFetch } from "@/lib/api-client";
+import { consumeMissionStream } from "@/lib/mission-stream";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowUp,
@@ -52,6 +53,7 @@ interface MissionEntry {
   content: string;
   demo?: boolean;
   activity?: MissionActivity[];
+  streaming?: boolean;
 }
 
 const MESSAGE_MARKER_REGEX = /\[\[(PLAN|GAME):([a-z0-9-]+)\]\]/gi;
@@ -158,17 +160,17 @@ export function MissionView({ onMenu }: { onMenu: () => void }) {
   const [studioOpen, setStudioOpen] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
 
-  const scrollToEnd = useCallback(() => {
+  const scrollToEnd = useCallback((instant = false) => {
     requestAnimationFrame(() => {
       scrollRef.current?.scrollTo({
         top: scrollRef.current.scrollHeight,
-        behavior: "smooth",
+        behavior: instant ? "auto" : "smooth",
       });
     });
   }, []);
 
   useEffect(() => {
-    scrollToEnd();
+    scrollToEnd(busy);
   }, [entries, busy, scrollToEnd]);
 
   useEffect(() => {
@@ -371,6 +373,102 @@ export function MissionView({ onMenu }: { onMenu: () => void }) {
     });
   }, []);
 
+  const appendTurn = useCallback(
+    (data: MissionChatResponse, streamId?: string) => {
+      recordTurn(data);
+      mergePlans(data.plans);
+      mergeGames(data.games);
+      setEntries((prev) => {
+        const entry: MissionEntry = {
+          id: streamId ?? `a-${Date.now()}`,
+          role: "assistant",
+          content: data.reply,
+          demo: data.demo,
+          activity: data.activity,
+        };
+        if (streamId && prev.some((e) => e.id === streamId))
+          return prev.map((e) => (e.id === streamId ? entry : e));
+        return [...prev, entry];
+      });
+    },
+    [mergeGames, mergePlans, recordTurn],
+  );
+
+  /** Lit la réponse en streaming (SSE) ou le JSON de repli, puis finalise le tour. */
+  const consumeTurn = useCallback(
+    async (
+      response: Response,
+      streamId: string,
+    ): Promise<MissionChatResponse> => {
+      const contentType = response.headers.get("content-type") ?? "";
+      if (!contentType.includes("text/event-stream")) {
+        const data = (await response.json()) as MissionChatResponse;
+        appendTurn(data, streamId);
+        return data;
+      }
+      let result: MissionChatResponse | null = null;
+      let failure: string | null = null;
+      await consumeMissionStream(response, (event) => {
+        if (event.type === "conversation") {
+          conversationIdRef.current = event.conversationId;
+          if (mounted.current)
+            useLunaStore.setState({ missionId: event.conversationId });
+        } else if (event.type === "delta") {
+          const text = event.text;
+          setEntries((prev) =>
+            prev.some((e) => e.id === streamId)
+              ? prev.map((e) =>
+                  e.id === streamId
+                    ? { ...e, content: e.content + text, streaming: true }
+                    : e,
+                )
+              : [
+                  ...prev,
+                  {
+                    id: streamId,
+                    role: "assistant",
+                    content: text,
+                    streaming: true,
+                  },
+                ],
+          );
+        } else if (event.type === "activity") {
+          const activity = event.activity;
+          setLiveActivity((prev) => {
+            const map = new Map(prev.map((item) => [item.id, item]));
+            map.set(activity.id, { ...map.get(activity.id), ...activity });
+            return [...map.values()].slice(-30);
+          });
+          setEntries((prev) =>
+            prev.map((e) =>
+              e.id === streamId
+                ? {
+                    ...e,
+                    activity: [
+                      ...(e.activity ?? []).filter(
+                        (item) => item.id !== activity.id,
+                      ),
+                      activity,
+                    ],
+                  }
+                : e,
+            ),
+          );
+        } else if (event.type === "done") {
+          const data = event.data;
+          result = data;
+          appendTurn(data, streamId);
+        } else if (event.type === "error") {
+          failure = event.error;
+        }
+      });
+      if (failure) throw new Error(failure);
+      if (!result) throw new Error("Le flux de réponse s'est interrompu.");
+      return result;
+    },
+    [appendTurn],
+  );
+
   /* -------------------- Envoi d'un message -------------------- */
 
   const send = useCallback(
@@ -380,6 +478,7 @@ export function MissionView({ onMenu }: { onMenu: () => void }) {
       unlock();
 
       const localId = `u-${Date.now()}`;
+      const streamId = `a-${Date.now()}-stream`;
       setEntries((prev) => [
         ...prev,
         { id: localId, role: "user", content: message },
@@ -389,58 +488,58 @@ export function MissionView({ onMenu }: { onMenu: () => void }) {
       activitySinceRef.current = new Date().toISOString();
 
       scrollToEnd();
+      let responded = false;
 
       try {
         const response = await apiFetch("/api/ai/mission", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "text/event-stream",
+          },
           body: JSON.stringify({
             message,
             thinkingMode,
             conversationId: conversationIdRef.current ?? undefined,
           }),
         });
-        const data = (await response.json()) as MissionChatResponse & {
-          error?: string;
-        };
+        responded = true;
         if (!response.ok) {
-          toast.error(data.error ?? "Luna n'a pas répondu. Réessaie.");
+          const data = (await response.json().catch(() => null)) as {
+            error?: string;
+          } | null;
+          toast.error(data?.error ?? "Luna n'a pas répondu. Réessaie.");
           setEntries((prev) => prev.filter((e) => e.id !== localId));
           setInput(message);
           return;
         }
-        conversationIdRef.current = data.conversationId;
-        recordTurn(data);
-        mergePlans(data.plans);
-        mergeGames(data.games);
-        setEntries((prev) => [
-          ...prev,
-          {
-            id: `a-${Date.now()}`,
-            role: "assistant",
-            content: data.reply,
-            demo: data.demo,
-            activity: data.activity,
-          },
-        ]);
-      } catch {
-        toast.error("Erreur réseau. Réessaie.");
-        setEntries((prev) => prev.filter((e) => e.id !== localId));
-        setInput(message);
+        await consumeTurn(response, streamId);
+      } catch (error) {
+        if (responded) {
+          toast.error(
+            error instanceof Error && error.message
+              ? error.message
+              : "Erreur réseau. Réessaie.",
+          );
+          setEntries((prev) => prev.filter((e) => e.id !== streamId));
+        } else {
+          toast.error("Erreur réseau. Réessaie.");
+          setEntries((prev) =>
+            prev.filter((e) => e.id !== localId && e.id !== streamId),
+          );
+          setInput(message);
+        }
       } finally {
-        if (mounted.current && conversationIdRef.current) await pollPlans();
-
         setBusy(false);
         scrollToEnd();
+        if (mounted.current && conversationIdRef.current) await pollPlans();
       }
     },
     [
       busy,
+      consumeTurn,
       loadingHistory,
-      mergeGames,
-      mergePlans,
       pollPlans,
-      recordTurn,
       scrollToEnd,
       thinkingMode,
       unlock,
@@ -464,6 +563,7 @@ export function MissionView({ onMenu }: { onMenu: () => void }) {
           : prev,
       );
       activitySinceRef.current = new Date().toISOString();
+      const streamId = `a-${Date.now()}-stream`;
 
       void pollPlans();
       scrollToEnd();
@@ -471,7 +571,10 @@ export function MissionView({ onMenu }: { onMenu: () => void }) {
       try {
         const response = await apiFetch("/api/ai/mission/plan", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "text/event-stream",
+          },
           body: JSON.stringify({
             conversationId,
             planId,
@@ -479,51 +582,33 @@ export function MissionView({ onMenu }: { onMenu: () => void }) {
             thinkingMode,
           }),
         });
-        const data = (await response.json()) as MissionChatResponse & {
-          error?: string;
-        };
         if (!response.ok) {
-          toast.error(data.error ?? "L'exécution du plan a échoué.");
+          const data = (await response.json().catch(() => null)) as {
+            error?: string;
+          } | null;
+          toast.error(data?.error ?? "L'exécution du plan a échoué.");
           return;
         }
-        conversationIdRef.current = data.conversationId;
-        recordTurn(data);
-        mergePlans(data.plans);
-        mergeGames(data.games);
-        setEntries((prev) => [
-          ...prev,
-          {
-            id: `a-${Date.now()}`,
-            role: "assistant",
-            content: data.reply,
-            demo: data.demo,
-            activity: data.activity,
-          },
-        ]);
+        const data = await consumeTurn(response, streamId);
         if (
           data.plans.find((plan) => plan.id === planId)?.status === "completed"
         )
           toast.success("Plan traité.");
         else toast.info("Exécution interrompue : vérifie les étapes du plan.");
-      } catch {
-        toast.error("Erreur réseau pendant l'exécution du plan.");
+      } catch (error) {
+        toast.error(
+          error instanceof Error && error.message
+            ? error.message
+            : "Erreur réseau pendant l'exécution du plan.",
+        );
+        setEntries((prev) => prev.filter((e) => e.id !== streamId));
       } finally {
-        if (mounted.current && conversationIdRef.current) await pollPlans(); // dernier état connu
-
         setBusy(false);
         scrollToEnd();
+        if (mounted.current && conversationIdRef.current) await pollPlans(); // dernier état connu
       }
     },
-    [
-      busy,
-      mergeGames,
-      mergePlans,
-      pollPlans,
-      recordTurn,
-      scrollToEnd,
-      thinkingMode,
-      unlock,
-    ],
+    [busy, consumeTurn, pollPlans, scrollToEnd, thinkingMode, unlock],
   );
 
   const refusePlan = useCallback(
@@ -532,10 +617,14 @@ export function MissionView({ onMenu }: { onMenu: () => void }) {
       if (!conversationId || busy) return;
 
       setBusy(true);
+      const streamId = `a-${Date.now()}-stream`;
       try {
         const response = await apiFetch("/api/ai/mission/plan", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "text/event-stream",
+          },
           body: JSON.stringify({
             conversationId,
             planId,
@@ -544,34 +633,27 @@ export function MissionView({ onMenu }: { onMenu: () => void }) {
             feedback: feedback || undefined,
           }),
         });
-        const data = (await response.json()) as MissionChatResponse & {
-          error?: string;
-        };
         if (!response.ok) {
-          toast.error(data.error ?? "Le refus n'a pas pu être transmis.");
+          const data = (await response.json().catch(() => null)) as {
+            error?: string;
+          } | null;
+          toast.error(data?.error ?? "Le refus n'a pas pu être transmis.");
           return;
         }
-        recordTurn(data);
-        mergePlans(data.plans);
-        mergeGames(data.games);
-        setEntries((prev) => [
-          ...prev,
-          {
-            id: `a-${Date.now()}`,
-            role: "assistant",
-            content: data.reply,
-            demo: data.demo,
-            activity: data.activity,
-          },
-        ]);
-      } catch {
-        toast.error("Erreur réseau. Réessaie.");
+        await consumeTurn(response, streamId);
+      } catch (error) {
+        toast.error(
+          error instanceof Error && error.message
+            ? error.message
+            : "Erreur réseau. Réessaie.",
+        );
+        setEntries((prev) => prev.filter((e) => e.id !== streamId));
       } finally {
         setBusy(false);
         scrollToEnd();
       }
     },
-    [busy, mergeGames, mergePlans, recordTurn, scrollToEnd, thinkingMode],
+    [busy, consumeTurn, scrollToEnd, thinkingMode],
   );
 
   const resetConversation = () => {
@@ -639,6 +721,7 @@ export function MissionView({ onMenu }: { onMenu: () => void }) {
   const plans = Object.values(plansById).reverse();
   const games = Object.values(gamesById).reverse();
   const latestActivity = liveActivity[liveActivity.length - 1];
+  const streamingEntry = entries.find((entry) => entry.streaming);
 
   const fillPrompt = (text: string) => {
     setInput(text);
@@ -776,7 +859,9 @@ export function MissionView({ onMenu }: { onMenu: () => void }) {
                             ))}
                           </div>
                         ) : null}
-                        <div className="mwx-prose">
+                        <div
+                          className={`mwx-prose${entry.streaming ? " is-streaming" : ""}`}
+                        >
                           {renderAssistantContent(entry.content)}
                         </div>
                       </div>
@@ -785,7 +870,7 @@ export function MissionView({ onMenu }: { onMenu: () => void }) {
                 )
               )}
 
-              {busy ? (
+              {busy && !streamingEntry ? (
                 <div
                   className="mwx-row is-assistant"
                   aria-live="polite"

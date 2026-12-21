@@ -2821,6 +2821,29 @@
 .mwx-prose {
   overflow-wrap: anywhere;
 }
+.mwx-prose.is-streaming > div > p:last-child::after,
+.mwx-prose.is-streaming > div > h3:last-child::after,
+.mwx-prose.is-streaming > div > h4:last-child::after,
+.mwx-prose.is-streaming > div > blockquote:last-child::after {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 1em;
+  margin-left: 3px;
+  vertical-align: -0.16em;
+  border-radius: 2px;
+  background: #c4b5fd;
+  animation: mwx-caret 0.9s steps(2, start) infinite;
+}
+@keyframes mwx-caret {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.15;
+  }
+}
 .mwx-prose > div {
   font-size: 13.5px;
   line-height: 1.7;
