@@ -3258,6 +3258,8 @@
   width: 100%;
   min-height: 48px;
   max-height: 170px;
+  max-width: 100%;
+  overflow-y: auto;
   padding: 2px 4px;
   resize: none;
   border: 0;
@@ -3267,6 +3269,13 @@
   font-family: inherit;
   font-size: 14px;
   line-height: 1.6;
+}
+/* La règle globale `.mw :is(button, textarea):focus-visible` dessine un
+   grand rectangle violet autour de la zone de saisie. Le composeur a déjà
+   son propre halo de focus sur `.mwx-composer-box:focus-within`. */
+.mw .mwx-textarea:focus,
+.mw .mwx-textarea:focus-visible {
+  outline: none;
 }
 .mwx-textarea::placeholder {
   color: #6d6d86;
