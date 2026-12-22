@@ -43,6 +43,7 @@ describe("callLuna streaming", () => {
     vi.stubEnv("GROQ_API_KEY", "");
     vi.stubEnv("COHERE_API_KEY", "");
     vi.stubEnv("LOVABLE_API_KEY", "");
+    vi.stubEnv("OPENROUTER_API_KEY", "");
     const frames = [
       'data: {"choices":[{"delta":{"content":"Bonjour "}}]}\n\n',
       'data: {"choices":[{"delta":{"content":"Luna"}}]}\n\n',

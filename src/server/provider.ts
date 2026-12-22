@@ -46,6 +46,22 @@ const GATEWAY_MODELS = new Set([
   "google/gemini-3.8-flash",
 ]);
 
+const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
+
+/**
+ * Chaîne de repli gratuite servie par OpenRouter (`OPENROUTER_API_KEY` côté
+ * serveur uniquement). L'utilisateur n'a jamais de clé à fournir : si le
+ * modèle demandé ou son fournisseur principal échoue, le serveur bascule
+ * automatiquement sur ces modèles gratuits avant la passerelle payante.
+ */
+const OPENROUTER_FREE_MODELS = [
+  "deepseek/deepseek-r1:free",
+  "qwen/qwen3-coder:free",
+  "meta-llama/llama-3.3-70b-instruct:free",
+  "google/gemma-3-27b-it:free",
+  "openrouter/free",
+] as const;
+
 /** Consignes communes : qualité des builds UI et du Luau, ajoutées à chaque assistant. */
 const QUALITY_GUIDE = `
 
@@ -340,6 +356,24 @@ export async function callLuna(
   const cohereKey = process.env.COHERE_API_KEY;
   const requestyKey = process.env.REQUESTY_API_KEY;
   const orcarouterKey = process.env.ORCAROUTER_API_KEY;
+  const openRouterKey = process.env.OPENROUTER_API_KEY;
+
+  const pushOpenRouter = (modelId: string) => {
+    if (!openRouterKey) return;
+    attempts.push({
+      provider: "openrouter",
+      run: (emit) =>
+        callOpenAiCompatible(
+          OPENROUTER_BASE_URL,
+          openRouterKey,
+          modelId,
+          fullSystem,
+          messages,
+          thinkingMode,
+          emit,
+        ),
+    });
+  };
 
   if (GATEWAY_MODELS.has(model) && process.env.LOVABLE_API_KEY) {
     attempts.push({
@@ -421,6 +455,22 @@ export async function callLuna(
           emit,
         ),
     });
+  }
+
+  // Modèle OpenRouter choisi explicitement (y compris les modèles `:free`).
+  if (model.startsWith("openrouter/")) {
+    pushOpenRouter(model.slice("openrouter/".length));
+  }
+
+  // Repli gratuit OpenRouter (sans clé utilisateur).
+  if (openRouterKey) {
+    const alreadyTried = model.startsWith("openrouter/")
+      ? model.slice("openrouter/".length)
+      : null;
+    for (const freeModel of OPENROUTER_FREE_MODELS) {
+      if (freeModel === alreadyTried) continue;
+      pushOpenRouter(freeModel);
+    }
   }
 
   if (model.startsWith("requesty/") && requestyKey) {

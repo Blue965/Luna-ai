@@ -33,6 +33,7 @@ export type AiProviderId =
   | "requesty"
   | "orcarouter"
   | "cohere"
+  | "openrouter"
   | "zai"
   | "openai"
   | "anthropic"
@@ -229,6 +230,38 @@ export const BUILTIN_MODELS = [
     brand: "cohere",
     provider: "Cohere",
     tag: "Systèmes",
+  },
+  {
+    id: "openrouter/deepseek/deepseek-r1:free",
+    label: "DeepSeek R1 Free",
+    note: "Raisonnement open-source gratuit, sans clé à fournir.",
+    brand: "deepseek",
+    provider: "OpenRouter",
+    tag: "Gratuit",
+  },
+  {
+    id: "openrouter/qwen/qwen3-coder:free",
+    label: "Qwen3 Coder Free",
+    note: "Spécialisé code, gratuit, sans clé à fournir.",
+    brand: "qwen",
+    provider: "OpenRouter",
+    tag: "Gratuit",
+  },
+  {
+    id: "openrouter/meta-llama/llama-3.3-70b-instruct:free",
+    label: "Llama 3.3 70B Free",
+    note: "Polyvalent open-weight gratuit, sans clé à fournir.",
+    brand: "meta",
+    provider: "OpenRouter",
+    tag: "Gratuit",
+  },
+  {
+    id: "openrouter/google/gemma-3-27b-it:free",
+    label: "Gemma 3 27B Free",
+    note: "Léger et gratuit pour les tâches rapides, sans clé.",
+    brand: "google",
+    provider: "OpenRouter",
+    tag: "Gratuit",
   },
 ] as const satisfies readonly BuiltinModel[];
 export type BuiltinModelId = (typeof BUILTIN_MODELS)[number]["id"];
