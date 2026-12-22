@@ -55,10 +55,10 @@ const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
  * automatiquement sur ces modèles gratuits avant la passerelle payante.
  */
 const OPENROUTER_FREE_MODELS = [
-  "deepseek/deepseek-r1:free",
-  "qwen/qwen3-coder:free",
-  "meta-llama/llama-3.3-70b-instruct:free",
-  "google/gemma-3-27b-it:free",
+  "z-ai/glm-5.3:free",
+  "google/gemma-4-31b-it:free",
+  "nvidia/nemotron-3.5-lightning:free",
+  "liquid/lfm-3-1.7b:free",
   "openrouter/free",
 ] as const;
 
@@ -158,53 +158,78 @@ async function callGateway(
 }
 
 interface OpenAiCompatibleResponse {
-  choices?: Array<{ message?: { content?: string } }>;
+  choices?: Array<{
+    message?: {
+      content?: unknown;
+      text?: unknown;
+    };
+  }>;
   error?: { message?: string };
 }
 
-/** Texte d'un delta OpenAI (chaîne ou tableau de parties texte). */
-function deltaContent(delta: unknown): string {
-  if (typeof delta === "string") return delta;
-  if (Array.isArray(delta)) {
-    return delta
-      .map((part) =>
-        part &&
-        typeof part === "object" &&
-        "text" in part &&
-        typeof (part as { text?: unknown }).text === "string"
-          ? (part as { text: string }).text
-          : "",
-      )
-      .join("");
+interface CompatOptions {
+  /** Plafond de jetons de sortie accepté par le fournisseur. */
+  maxTokensCap?: number;
+  /** En-têtes supplémentaires éventuels. */
+  headers?: Record<string, string>;
+}
+
+/** Texte d'un contenu OpenAI (chaîne, objet texte ou tableau de parties). */
+function deltaContent(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (Array.isArray(value)) return value.map(deltaContent).join("");
+  if (value && typeof value === "object") {
+    const record = value as { text?: unknown; content?: unknown };
+    if (typeof record.text === "string") return record.text;
+    if (record.content !== undefined) return deltaContent(record.content);
   }
   return "";
 }
 
 async function callOpenAiCompatible(
   baseUrl: string,
-  apiKey: string,
+  apiKey: string | null,
   model: string,
   system: string,
   messages: AiMessage[],
   mode: ThinkingMode,
   onDelta?: (delta: string) => void,
+  options: CompatOptions = {},
 ): Promise<string> {
-  const response = await fetch(`${baseUrl}/chat/completions`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      model,
-      messages: [{ role: "system", content: system }, ...messages],
-      temperature: 0.25,
-      max_tokens: mode === "thinking" ? 32768 : 16384,
-      ...(mode === "thinking" ? { reasoning_effort: "high" } : {}),
-      ...(onDelta ? { stream: true } : {}),
-    }),
-    signal: AbortSignal.timeout(onDelta ? 180_000 : 90_000),
-  });
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    ...options.headers,
+  };
+  if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+  const requestedMax = mode === "thinking" ? 32768 : 16384;
+  let response: Response;
+  try {
+    response = await fetch(`${baseUrl}/chat/completions`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        model,
+        messages: [{ role: "system", content: system }, ...messages],
+        temperature: 0.25,
+        max_tokens: options.maxTokensCap
+          ? Math.min(requestedMax, options.maxTokensCap)
+          : requestedMax,
+        ...(mode === "thinking" ? { reasoning_effort: "high" } : {}),
+        ...(onDelta ? { stream: true } : {}),
+      }),
+      signal: AbortSignal.timeout(onDelta ? 180_000 : 90_000),
+    });
+  } catch (error) {
+    const timedOut =
+      error instanceof Error &&
+      (error.name === "TimeoutError" || error.name === "AbortError");
+    throw new AiGatewayError(
+      502,
+      timedOut
+        ? "Le fournisseur IA a mis trop de temps à répondre."
+        : "Impossible de joindre le fournisseur IA.",
+    );
+  }
 
   const contentType = response.headers.get("content-type") ?? "";
   if (
@@ -218,45 +243,63 @@ async function callOpenAiCompatible(
     let buffer = "";
     let content = "";
     let streamError: string | null = null;
+    let finished = false;
 
     const handleLine = (line: string) => {
       const trimmed = line.trim();
       if (!trimmed.startsWith("data:")) return;
       const payload = trimmed.slice(5).trim();
-      if (!payload || payload === "[DONE]") return;
+      if (!payload) return;
+      if (payload === "[DONE]") {
+        finished = true;
+        return;
+      }
       try {
         const parsed = JSON.parse(payload) as {
-          choices?: Array<{ delta?: { content?: unknown } }>;
+          choices?: Array<{
+            delta?: { content?: unknown; text?: unknown };
+            message?: { content?: unknown };
+          }>;
           error?: { message?: string };
         };
         if (parsed.error?.message) {
           streamError = parsed.error.message;
           return;
         }
-        const text = deltaContent(parsed.choices?.[0]?.delta?.content);
+        const choice = parsed.choices?.[0];
+        const text = deltaContent(
+          choice?.delta?.content ?? choice?.delta?.text,
+        );
         if (text) {
           content += text;
           onDelta(text);
         }
       } catch {
-        /* Ligne SSE non JSON : ignorée. */
+        /* Ligne SSE non JSON (commentaire keep-alive) : ignorée. */
       }
     };
 
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      let newline = buffer.indexOf("\n");
-      while (newline !== -1) {
-        handleLine(buffer.slice(0, newline).replace(/\r$/, ""));
-        buffer = buffer.slice(newline + 1);
-        newline = buffer.indexOf("\n");
+    try {
+      while (!finished) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        let newline = buffer.indexOf("\n");
+        while (newline !== -1) {
+          handleLine(buffer.slice(0, newline).replace(/\r$/, ""));
+          buffer = buffer.slice(newline + 1);
+          newline = buffer.indexOf("\n");
+          if (finished || streamError) break;
+        }
+        if (streamError) break;
       }
-      if (streamError) break;
+    } catch {
+      if (!content.trim() && !streamError)
+        streamError = "Le flux du fournisseur IA s'est interrompu.";
     }
+    if (finished) await reader.cancel().catch(() => undefined);
     buffer += decoder.decode();
-    if (!streamError && buffer.trim()) handleLine(buffer);
+    if (!streamError && !finished && buffer.trim()) handleLine(buffer);
     if (streamError) {
       await reader.cancel().catch(() => undefined);
       throw new AiGatewayError(502, streamError);
@@ -275,11 +318,59 @@ async function callOpenAiCompatible(
       data?.error?.message ?? `Le fournisseur IA a répondu ${response.status}.`,
     );
   }
-  const content = data?.choices?.[0]?.message?.content;
-  if (!content?.trim())
-    throw new AiGatewayError(502, "Réponse du modèle vide.");
+  const message = data?.choices?.[0]?.message;
+  const content = deltaContent(message?.content) || deltaContent(message?.text);
+  if (!content.trim()) throw new AiGatewayError(502, "Réponse du modèle vide.");
   onDelta?.(content);
   return content;
+}
+
+/**
+ * Repli sans clé (Pollinations, GET texte simple) : dernier recours quand
+ * aucun fournisseur configuré ne répond. Le prompt est compacté pour tenir
+ * dans l'URL.
+ */
+async function callPollinations(
+  system: string,
+  messages: AiMessage[],
+  onDelta?: (delta: string) => void,
+): Promise<string> {
+  const lastUser =
+    [...messages].reverse().find((message) => message.role === "user")
+      ?.content ?? "";
+  const prompt = `${system.slice(-3200)}\n\n${lastUser.slice(-2000)}`;
+  let response: Response;
+  try {
+    response = await fetch(
+      `https://text.pollinations.ai/${encodeURIComponent(prompt)}`,
+      {
+        headers: { Accept: "text/plain" },
+        signal: AbortSignal.timeout(75_000),
+      },
+    );
+  } catch {
+    throw new AiGatewayError(502, "Impossible de joindre Pollinations.");
+  }
+  const body = (await response.text().catch(() => "")).trim();
+  if (!response.ok || !body) {
+    let detail = "";
+    try {
+      detail =
+        (JSON.parse(body) as { error?: { message?: string } }).error?.message ??
+        "";
+    } catch {
+      /* Corps non JSON. */
+    }
+    throw new AiGatewayError(
+      response.status || 502,
+      detail || `Pollinations a répondu ${response.status}.`,
+    );
+  }
+  if (body.startsWith("{") && body.includes('"error"')) {
+    throw new AiGatewayError(502, "Réponse Pollinations invalide.");
+  }
+  onDelta?.(body);
+  return body;
 }
 
 async function callCohere(
@@ -586,6 +677,43 @@ export async function callLuna(
         ),
     });
 
+  // Repli sans clé, toujours disponible : même sans aucun secret configuré,
+  // un modèle choisi dans la palette répond (le client n'a jamais de clé).
+  attempts.push(
+    {
+      provider: "flm",
+      run: (emit) =>
+        callOpenAiCompatible(
+          "https://flm.stonech.at/v1",
+          "flm_anonymous",
+          "auto",
+          fullSystem,
+          messages,
+          thinkingMode,
+          emit,
+          { maxTokensCap: 8192 },
+        ),
+    },
+    {
+      provider: "grexlabs",
+      run: (emit) =>
+        callOpenAiCompatible(
+          "https://www.grexlabs.in/api/v1",
+          null,
+          "auto:free",
+          fullSystem,
+          messages,
+          thinkingMode,
+          emit,
+          { maxTokensCap: 8192 },
+        ),
+    },
+    {
+      provider: "pollinations",
+      run: (emit) => callPollinations(fullSystem, messages, emit),
+    },
+  );
+
   const errors: string[] = [];
   for (const attempt of attempts) {
     let emitted = false;
@@ -621,9 +749,13 @@ export async function callLuna(
     }
   }
 
+  console.error(
+    "[Luna AI] tous les fournisseurs sont indisponibles",
+    errors.join(" · "),
+  );
   throw new AiGatewayError(
     502,
-    `Aucun fournisseur IA serveur n'est disponible. ${errors.join(" · ")}`,
+    "Les modèles IA sont momentanément indisponibles. Réessaie dans quelques instants.",
   );
 }
 
@@ -803,21 +935,51 @@ export async function generateCreationImage(
 /* Analyse de la réponse                                               */
 /* ------------------------------------------------------------------ */
 
+/** Objet JSON équilibré commençant exactement à `start`. */
+function balancedObjectAt(text: string, start: number): string | null {
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = start; i < text.length; i++) {
+    const ch = text[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === "\\") escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') inString = true;
+    else if (ch === "{") depth++;
+    else if (ch === "}") {
+      depth--;
+      if (depth === 0) return text.slice(start, i + 1);
+    }
+  }
+  return null;
+}
+
 /**
  * Extrait un objet JSON d'une réponse IA. Tolère les blocs de code
- * ```json … ``` et le texte parasite autour de l'objet.
+ * ```json … ```, le texte parasite autour de l'objet et plusieurs objets
+ * successifs (on retient le premier objet valide).
  */
 export function extractJsonObject<T>(raw: string): T | null {
   let text = raw.trim();
   const fenceMatch = text.match(/```(?:json)?\s*([\s\S]*?)```/);
   if (fenceMatch) text = fenceMatch[1].trim();
 
-  const start = text.indexOf("{");
-  const end = text.lastIndexOf("}");
-  if (start === -1 || end === -1 || end <= start) return null;
-  try {
-    return JSON.parse(text.slice(start, end + 1)) as T;
-  } catch {
-    return null;
+  for (
+    let start = text.indexOf("{");
+    start !== -1;
+    start = text.indexOf("{", start + 1)
+  ) {
+    const candidate = balancedObjectAt(text, start);
+    if (!candidate) continue;
+    try {
+      return JSON.parse(candidate) as T;
+    } catch {
+      /* Objet invalide : on cherche le suivant. */
+    }
   }
+  return null;
 }

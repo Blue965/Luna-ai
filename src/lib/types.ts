@@ -34,6 +34,9 @@ export type AiProviderId =
   | "orcarouter"
   | "cohere"
   | "openrouter"
+  | "flm"
+  | "grexlabs"
+  | "pollinations"
   | "zai"
   | "openai"
   | "anthropic"
@@ -144,16 +147,16 @@ export const BUILTIN_MODELS = [
     tag: "Gratuit",
   },
   {
-    id: "requesty/anthropic/claude-sonnet-4-5",
-    label: "Claude Sonnet 4.5",
+    id: "requesty/anthropic/claude-sonnet-4.6",
+    label: "Claude Sonnet 4.6",
     note: "Excellent en code, architecture et explications claires.",
     brand: "anthropic",
     provider: "Requesty",
     tag: "Raisonnement",
   },
   {
-    id: "requesty/anthropic/claude-opus-4-1",
-    label: "Claude Opus 4.1",
+    id: "requesty/anthropic/claude-opus-4.6",
+    label: "Claude Opus 4.6",
     note: "Le plus capable de la famille Claude pour les projets complexes.",
     brand: "anthropic",
     provider: "Requesty",
@@ -208,8 +211,8 @@ export const BUILTIN_MODELS = [
     tag: "Rapide",
   },
   {
-    id: "requesty/mistralai/mistral-large-3",
-    label: "Mistral Large 3",
+    id: "requesty/mistral/mistral-large-4",
+    label: "Mistral Large 4",
     note: "Efficace, rapide et respectueux de la vie privée.",
     brand: "mistral",
     provider: "Requesty",
@@ -232,32 +235,16 @@ export const BUILTIN_MODELS = [
     tag: "Systèmes",
   },
   {
-    id: "openrouter/deepseek/deepseek-r1:free",
-    label: "DeepSeek R1 Free",
-    note: "Raisonnement open-source gratuit, sans clé à fournir.",
-    brand: "deepseek",
+    id: "openrouter/z-ai/glm-5.3:free",
+    label: "GLM 5.3 Free",
+    note: "Raisonnement open-weight gratuit, sans clé à fournir.",
+    brand: "zhipu",
     provider: "OpenRouter",
     tag: "Gratuit",
   },
   {
-    id: "openrouter/qwen/qwen3-coder:free",
-    label: "Qwen3 Coder Free",
-    note: "Spécialisé code, gratuit, sans clé à fournir.",
-    brand: "qwen",
-    provider: "OpenRouter",
-    tag: "Gratuit",
-  },
-  {
-    id: "openrouter/meta-llama/llama-3.3-70b-instruct:free",
-    label: "Llama 3.3 70B Free",
-    note: "Polyvalent open-weight gratuit, sans clé à fournir.",
-    brand: "meta",
-    provider: "OpenRouter",
-    tag: "Gratuit",
-  },
-  {
-    id: "openrouter/google/gemma-3-27b-it:free",
-    label: "Gemma 3 27B Free",
+    id: "openrouter/google/gemma-4-31b-it:free",
+    label: "Gemma 4 31B Free",
     note: "Léger et gratuit pour les tâches rapides, sans clé.",
     brand: "google",
     provider: "OpenRouter",

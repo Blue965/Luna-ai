@@ -36,7 +36,7 @@ describe("ModelPickerDialog", () => {
     expect(
       screen.getByPlaceholderText(/Rechercher un modèle/),
     ).toBeInTheDocument();
-    expect(screen.getByText("Claude Sonnet 4.5")).toBeInTheDocument();
+    expect(screen.getByText("Claude Sonnet 4.6")).toBeInTheDocument();
     expect(screen.getByText("DeepSeek Reasoner")).toBeInTheDocument();
     expect(screen.getByText("Gemini 4 Argon")).toBeInTheDocument();
     expect(screen.getByText("Grok 4")).toBeInTheDocument();
@@ -55,10 +55,10 @@ describe("ModelPickerDialog", () => {
       />,
     );
 
-    fireEvent.click(screen.getByText("Claude Sonnet 4.5"));
+    fireEvent.click(screen.getByText("Claude Sonnet 4.6"));
 
     expect(onPickBuiltin).toHaveBeenCalledWith(
-      "requesty/anthropic/claude-sonnet-4-5",
+      "requesty/anthropic/claude-sonnet-4.6",
     );
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });

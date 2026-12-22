@@ -121,7 +121,7 @@ describe("Luna provider fallback", () => {
     const result = await callLuna(
       "Système",
       [{ role: "user", content: "Bonjour" }],
-      "requesty/anthropic/claude-sonnet-4-5",
+      "requesty/anthropic/claude-sonnet-4.6",
     );
 
     expect(result).toEqual({
@@ -136,7 +136,7 @@ describe("Luna provider fallback", () => {
     const body = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body)) as {
       model?: string;
     };
-    expect(body.model).toBe("deepseek/deepseek-r1:free");
+    expect(body.model).toBe("z-ai/glm-5.3:free");
     const headers = fetchMock.mock.calls[0]?.[1]?.headers as Record<
       string,
       string
@@ -182,6 +182,94 @@ describe("Luna provider fallback", () => {
       model?: string;
     };
     expect(first.model).toBe("deepseek/deepseek-r1:free");
-    expect(second.model).toBe("qwen/qwen3-coder:free");
+    expect(second.model).toBe("z-ai/glm-5.3:free");
+  });
+
+  it("works without any configured key thanks to the keyless server fallback", async () => {
+    vi.stubEnv("XKIRO_API_KEY", "");
+    vi.stubEnv("ORCAROUTER_API_KEY", "");
+    vi.stubEnv("REQUESTY_API_KEY", "");
+    vi.stubEnv("GROQ_API_KEY", "");
+    vi.stubEnv("COHERE_API_KEY", "");
+    vi.stubEnv("LOVABLE_API_KEY", "");
+    vi.stubEnv("OPENROUTER_API_KEY", "");
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: [{ type: "text", text: "Réponse sans clé" }],
+              },
+            },
+          ],
+        }),
+        { status: 200 },
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await callLuna(
+      "Système",
+      [{ role: "user", content: "Bonjour" }],
+      "requesty/anthropic/claude-sonnet-4.6",
+    );
+
+    expect(result).toEqual({
+      content: "Réponse sans clé",
+      provider: "flm",
+      demo: false,
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      "https://flm.stonech.at/v1/chat/completions",
+    );
+    const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
+    const headers = init.headers as Record<string, string>;
+    expect(headers.Authorization).toBe("Bearer flm_anonymous");
+    const body = JSON.parse(String(init.body)) as {
+      model?: string;
+      max_tokens?: number;
+    };
+    expect(body.model).toBe("auto");
+    expect(body.max_tokens).toBeLessThanOrEqual(8192);
+  });
+
+  it("chains the second keyless provider when the first one fails", async () => {
+    vi.stubEnv("XKIRO_API_KEY", "");
+    vi.stubEnv("ORCAROUTER_API_KEY", "");
+    vi.stubEnv("REQUESTY_API_KEY", "");
+    vi.stubEnv("GROQ_API_KEY", "");
+    vi.stubEnv("COHERE_API_KEY", "");
+    vi.stubEnv("LOVABLE_API_KEY", "");
+    vi.stubEnv("OPENROUTER_API_KEY", "");
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: { message: "FLM saturé" } }), {
+          status: 429,
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            choices: [{ message: { content: "Réponse GrexLabs" } }],
+          }),
+          { status: 200 },
+        ),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await callLuna(
+      "Système",
+      [{ role: "user", content: "Bonjour" }],
+      "openai/gpt-6-astra",
+    );
+
+    expect(result.provider).toBe("grexlabs");
+    expect(result.content).toBe("Réponse GrexLabs");
+    expect(fetchMock.mock.calls[1]?.[0]).toBe(
+      "https://www.grexlabs.in/api/v1/chat/completions",
+    );
   });
 });
