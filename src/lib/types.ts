@@ -54,7 +54,8 @@ export type ModelBrand =
   | "meta"
   | "mistral"
   | "cohere"
-  | "groq";
+  | "groq"
+  | "other";
 
 /** Libellés lisibles des marques de modèles IA. */
 export const MODEL_BRAND_LABELS: Record<ModelBrand, string> = {
@@ -69,6 +70,7 @@ export const MODEL_BRAND_LABELS: Record<ModelBrand, string> = {
   mistral: "Mistral AI",
   cohere: "Cohere",
   groq: "Groq",
+  other: "Autres modèles",
 };
 
 export interface BuiltinModel {
@@ -81,7 +83,7 @@ export interface BuiltinModel {
 }
 
 /** Préférences d'interface stockées côté compte (JSON). */
-export const BUILTIN_MODELS = [
+const CORE_MODELS = [
   {
     id: "openai/gpt-6-astra",
     label: "GPT-6 Astra",
@@ -139,14 +141,6 @@ export const BUILTIN_MODELS = [
     tag: "Rapide",
   },
   {
-    id: "requesty/google/gemma-4-31b-it",
-    label: "Gemma 4 31B",
-    note: "Modèle Google gratuit, repli intelligent.",
-    brand: "google",
-    provider: "Requesty",
-    tag: "Gratuit",
-  },
-  {
     id: "requesty/anthropic/claude-sonnet-4.6",
     label: "Claude Sonnet 4.6",
     note: "Excellent en code, architecture et explications claires.",
@@ -187,14 +181,6 @@ export const BUILTIN_MODELS = [
     tag: "Code",
   },
   {
-    id: "xkiro/qwen/qwen3.8-max:free",
-    label: "Qwen 3.8 Max Free",
-    note: "Gratuit et puissant pour le code, via xKiro.",
-    brand: "qwen",
-    provider: "xKiro",
-    tag: "Gratuit",
-  },
-  {
     id: "requesty/xai/grok-4",
     label: "Grok 4",
     note: "Réactif et direct, idéal pour brainstormer.",
@@ -219,14 +205,6 @@ export const BUILTIN_MODELS = [
     tag: "Européen",
   },
   {
-    id: "orcarouter/z-ai/glm-5.3-flash-free",
-    label: "GLM 5.3 Flash Free",
-    note: "Gratuit, rapide et polyvalent pour les tâches courantes.",
-    brand: "zhipu",
-    provider: "OrcaRouter",
-    tag: "Gratuit",
-  },
-  {
     id: "cohere/command-a-03-2025",
     label: "Command A",
     note: "Raisonnement et systèmes, via Cohere.",
@@ -234,24 +212,305 @@ export const BUILTIN_MODELS = [
     provider: "Cohere",
     tag: "Systèmes",
   },
-  {
-    id: "openrouter/z-ai/glm-5.3:free",
-    label: "GLM 5.3 Free",
-    note: "Raisonnement open-weight gratuit, sans clé à fournir.",
-    brand: "zhipu",
-    provider: "OpenRouter",
-    tag: "Gratuit",
-  },
-  {
-    id: "openrouter/google/gemma-4-31b-it:free",
-    label: "Gemma 4 31B Free",
-    note: "Léger et gratuit pour les tâches rapides, sans clé.",
-    brand: "google",
-    provider: "OpenRouter",
-    tag: "Gratuit",
-  },
 ] as const satisfies readonly BuiltinModel[];
-export type BuiltinModelId = (typeof BUILTIN_MODELS)[number]["id"];
+
+/**
+ * Modèles gratuits de tous les gateways, avec un identifiant de palette
+ * suffixé `:free`. Le serveur normalise l'identifiant réel attendu par
+ * chaque fournisseur (certains gardent `:free`, d'autres non).
+ * Format : [id, label, brand, provider, note?]
+ */
+const FREE_MODEL_ROWS = [
+  // Passerelles gratuites sans clé.
+  [
+    "flm/auto:free",
+    "FLM Auto",
+    "other",
+    "FLM",
+    "Passerelle gratuite sans clé, toujours disponible en repli.",
+  ],
+  [
+    "grexlabs/auto:free",
+    "GrexLabs Auto",
+    "other",
+    "GrexLabs",
+    "Modèle gratuit GrexLabs, accessible sans clé côté navigateur.",
+  ],
+  [
+    "pollinations/text:free",
+    "Pollinations Texte",
+    "other",
+    "Pollinations",
+    "Repli texte gratuit Pollinations, sans clé ni compte.",
+  ],
+
+  // OpenRouter : tous les modèles texte gratuits actuels.
+  [
+    "openrouter/z-ai/glm-5.3:free",
+    "GLM 5.3",
+    "zhipu",
+    "OpenRouter",
+    "Raisonnement open-weight gratuit, sans clé à fournir.",
+  ],
+  ["openrouter/~z-ai/glm-latest:free", "GLM Latest", "zhipu", "OpenRouter"],
+  [
+    "openrouter/google/gemma-4-31b-it:free",
+    "Gemma 4 31B",
+    "google",
+    "OpenRouter",
+    "Léger et gratuit pour les tâches rapides, sans clé.",
+  ],
+  [
+    "openrouter/google/gemma-4-26b-a4b-it:free",
+    "Gemma 4 26B A4B",
+    "google",
+    "OpenRouter",
+  ],
+  [
+    "openrouter/prime-intellect/intellect-4:free",
+    "Intellect 4",
+    "other",
+    "OpenRouter",
+  ],
+  ["openrouter/scaledown/toolcall:free", "Toolcall", "other", "OpenRouter"],
+  [
+    "openrouter/scaledown/toolcall-fast:free",
+    "Toolcall Fast",
+    "other",
+    "OpenRouter",
+  ],
+  [
+    "openrouter/~recursive/flint-latest:free",
+    "Flint Latest",
+    "other",
+    "OpenRouter",
+  ],
+  ["openrouter/recursive/flint-v1.1:free", "Flint 1.1", "other", "OpenRouter"],
+  ["openrouter/liquid/lfm-3-1.7b:free", "LFM3 1.7B", "other", "OpenRouter"],
+  [
+    "openrouter/nvidia/nemotron-3.5-lightning:free",
+    "Nemotron 3.5 Lightning",
+    "other",
+    "OpenRouter",
+  ],
+  [
+    "openrouter/nvidia/nemotron-3.5-super-vl:free",
+    "Nemotron 3.5 Super VL",
+    "other",
+    "OpenRouter",
+  ],
+  [
+    "openrouter/nvidia/nemotron-3-ultra-550b-a55b:free",
+    "Nemotron 3 Ultra 550B",
+    "other",
+    "OpenRouter",
+  ],
+  [
+    "openrouter/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+    "Nemotron 3 Nano Omni",
+    "other",
+    "OpenRouter",
+  ],
+  [
+    "openrouter/openrouter/free:free",
+    "OpenRouter Free Router",
+    "other",
+    "OpenRouter",
+    "Sélection automatique d'un modèle gratuit par OpenRouter.",
+  ],
+
+  // xKiro : tous les modèles gratuits.
+  [
+    "xkiro/qwen/qwen3.8-max:free",
+    "Qwen 3.8 Max Free",
+    "qwen",
+    "xKiro",
+    "Gratuit et puissant pour le code, via xKiro.",
+  ],
+  [
+    "xkiro/qwen/qwen3.8-omni-flash:free",
+    "Qwen 3.8 Omni Flash",
+    "qwen",
+    "xKiro",
+  ],
+  [
+    "xkiro/qwen/qwen3.8-max-preview:free",
+    "Qwen 3.8 Max Preview",
+    "qwen",
+    "xKiro",
+  ],
+  ["xkiro/qwen/qwen3.7-max:free", "Qwen 3.7 Max", "qwen", "xKiro"],
+  ["xkiro/qwen/qwen3.7-plus:free", "Qwen 3.7 Plus", "qwen", "xKiro"],
+  ["xkiro/qwen/qwen3.7-flash:free", "Qwen 3.7 Flash", "qwen", "xKiro"],
+  ["xkiro/qwen/qwen3.6-plus:free", "Qwen 3.6 Plus", "qwen", "xKiro"],
+  [
+    "xkiro/qwen/qwen3.6-max-preview:free",
+    "Qwen 3.6 Max Preview",
+    "qwen",
+    "xKiro",
+  ],
+  ["xkiro/qwen/qwen3.6-27b:free", "Qwen 3.6 27B", "qwen", "xKiro"],
+  ["xkiro/qwen/qwen3.5-plus:free", "Qwen 3.5 Plus", "qwen", "xKiro"],
+  ["xkiro/qwen/qwen3.5-omni-plus:free", "Qwen 3.5 Omni Plus", "qwen", "xKiro"],
+  ["xkiro/qwen/qwen3.6-35b-a3b:free", "Qwen 3.6 35B A3B", "qwen", "xKiro"],
+  ["xkiro/qwen/qwen3.5-flash:free", "Qwen 3.5 Flash", "qwen", "xKiro"],
+  ["xkiro/qwen/qwen3.5-397b-a17b:free", "Qwen 3.5 397B A17B", "qwen", "xKiro"],
+  [
+    "xkiro/qwen/qwen3.5-omni-flash:free",
+    "Qwen 3.5 Omni Flash",
+    "qwen",
+    "xKiro",
+  ],
+  ["xkiro/qwen/qwen3-max:free", "Qwen 3 Max", "qwen", "xKiro"],
+  [
+    "xkiro/qwen/qwen-plus-2025-07-28:free",
+    "Qwen Plus 2025-07-28",
+    "qwen",
+    "xKiro",
+  ],
+  ["xkiro/qwen/qwen3-coder-plus:free", "Qwen 3 Coder Plus", "qwen", "xKiro"],
+  ["xkiro/qwen/qwen3-vl-plus:free", "Qwen 3 VL Plus", "qwen", "xKiro"],
+  ["xkiro/qwen/qwen3-omni-flash:free", "Qwen 3 Omni Flash", "qwen", "xKiro"],
+  ["xkiro/meta/muse-ember-1.1:free", "Muse Ember 1.1", "meta", "xKiro"],
+  ["xkiro/stealth/glyph-cluster:free", "Glyph Cluster", "other", "xKiro"],
+  ["xkiro/stealth/iceman:free", "Iceman", "other", "xKiro"],
+  [
+    "xkiro/reflection/beam-contributor:free",
+    "Beam Contributor",
+    "other",
+    "xKiro",
+  ],
+  ["xkiro/recursive/flint-v1.1:free", "Flint 1.1", "other", "xKiro"],
+  ["xkiro/subquadratic/subq-savant-1.4:free", "Savant 1.4", "other", "xKiro"],
+  [
+    "xkiro/sensenova/sensenova-6.8-flash-lite:free",
+    "SenseNova 6.8 Flash Lite",
+    "other",
+    "xKiro",
+  ],
+  ["xkiro/cohere/command-a-plus:free", "Command A Plus", "cohere", "xKiro"],
+  ["xkiro/cohere/north-mini-code:free", "North Mini Code", "cohere", "xKiro"],
+  [
+    "xkiro/cohere/command-a-reasoning:free",
+    "Command A Reasoning",
+    "cohere",
+    "xKiro",
+  ],
+  ["xkiro/cohere/command-a-vision:free", "Command A Vision", "cohere", "xKiro"],
+  ["xkiro/cohere/command-a:free", "Command A", "cohere", "xKiro"],
+  [
+    "xkiro/cohere/command-a-translate:free",
+    "Command A Translate",
+    "cohere",
+    "xKiro",
+  ],
+  [
+    "xkiro/cohere/north-small-translate:free",
+    "North Small Translate",
+    "cohere",
+    "xKiro",
+  ],
+  [
+    "xkiro/cohere/command-r-plus-08-2024:free",
+    "Command R Plus 08-2024",
+    "cohere",
+    "xKiro",
+  ],
+  [
+    "xkiro/cohere/command-r-08-2024:free",
+    "Command R 08-2024",
+    "cohere",
+    "xKiro",
+  ],
+  [
+    "xkiro/cohere/command-r7b-12-2024:free",
+    "Command R7B 12-2024",
+    "cohere",
+    "xKiro",
+  ],
+  ["xkiro/cohere/aya-expanse-32b:free", "Aya Expanse 32B", "cohere", "xKiro"],
+  ["xkiro/cohere/aya-vision-32b:free", "Aya Vision 32B", "cohere", "xKiro"],
+  ["xkiro/cohere/tiny-aya-global:free", "Tiny Aya Global", "cohere", "xKiro"],
+  ["xkiro/cohere/tiny-aya-earth:free", "Tiny Aya Earth", "cohere", "xKiro"],
+  ["xkiro/cohere/tiny-aya-fire:free", "Tiny Aya Fire", "cohere", "xKiro"],
+  ["xkiro/cohere/tiny-aya-water:free", "Tiny Aya Water", "cohere", "xKiro"],
+
+  // OrcaRouter : modèles gratuits.
+  [
+    "orcarouter/orcarouter/free:free",
+    "OrcaRouter Free",
+    "other",
+    "OrcaRouter",
+    "Sélection automatique du routeur gratuit OrcaRouter.",
+  ],
+  [
+    "orcarouter/deepseek/deepseek-v4.1-flash-1214-free:free",
+    "DeepSeek V4.1 Flash 1214",
+    "deepseek",
+    "OrcaRouter",
+  ],
+  [
+    "orcarouter/z-ai/glm-5.3-flash-free:free",
+    "GLM 5.3 Flash",
+    "zhipu",
+    "OrcaRouter",
+    "Gratuit, rapide et polyvalent pour les tâches courantes.",
+  ],
+
+  // Requesty : modèles à tarif nul.
+  [
+    "requesty/google/gemma-4-31b-it:free",
+    "Gemma 4 31B",
+    "google",
+    "Requesty",
+    "Modèle Google gratuit, repli intelligent.",
+  ],
+  [
+    "requesty/nvidia/nemotron-3.5-lightning-30b-a3b:free",
+    "Nemotron 3.5 Lightning",
+    "other",
+    "Requesty",
+  ],
+  [
+    "requesty/nvidia/nemotron-3-ultra-550b-a55b:free",
+    "Nemotron 3 Ultra 550B",
+    "other",
+    "Requesty",
+  ],
+  [
+    "requesty/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+    "Nemotron 3 Nano Omni",
+    "other",
+    "Requesty",
+  ],
+] as const satisfies readonly (readonly [
+  string,
+  string,
+  ModelBrand,
+  string,
+  string?,
+])[];
+
+type FreeModelRow = (typeof FREE_MODEL_ROWS)[number];
+
+export type BuiltinModelId =
+  (typeof CORE_MODELS)[number]["id"] | FreeModelRow[0];
+
+export const BUILTIN_MODELS: readonly (BuiltinModel & {
+  id: BuiltinModelId;
+})[] = [
+  ...CORE_MODELS,
+  ...FREE_MODEL_ROWS.map(([id, label, brand, provider, note]) => ({
+    id,
+    label,
+    note:
+      note ??
+      `Modèle gratuit via ${provider}, sélectionnable avec le suffixe :free sans clé côté navigateur.`,
+    brand,
+    provider,
+    tag: "Gratuit",
+  })),
+];
 export const DEFAULT_BUILTIN_MODEL: BuiltinModelId = "openai/gpt-6-astra";
 
 export interface UserPreferences {

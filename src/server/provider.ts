@@ -57,10 +57,54 @@ const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
 const OPENROUTER_FREE_MODELS = [
   "z-ai/glm-5.3:free",
   "google/gemma-4-31b-it:free",
+  "google/gemma-4-26b-a4b-it:free",
   "nvidia/nemotron-3.5-lightning:free",
+  "nvidia/nemotron-3.5-super-vl:free",
+  "nvidia/nemotron-3-ultra-550b-a55b:free",
+  "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
   "liquid/lfm-3-1.7b:free",
+  "prime-intellect/intellect-4:free",
+  "scaledown/toolcall:free",
+  "scaledown/toolcall-fast:free",
+  "~recursive/flint-latest:free",
+  "recursive/flint-v1.1:free",
+  "~z-ai/glm-latest:free",
   "openrouter/free",
 ] as const;
+
+const FREE_SUFFIX = ":free";
+
+/** Retire le suffixe de palette `:free` quand le fournisseur ne l'accepte pas. */
+function withoutFreeSuffix(model: string): string {
+  return model.endsWith(FREE_SUFFIX)
+    ? model.slice(0, -FREE_SUFFIX.length)
+    : model;
+}
+
+/**
+ * xKiro expose ses modèles gratuits Qwen/Meta/Stealth/Reflection/Recursive/
+ * Subquadratic avec `:free`, mais les modèles gratuits Cohere et SenseNova
+ * sans ce suffixe.
+ */
+const XKIRO_SUFFIXED_OWNERS = new Set([
+  "qwen",
+  "meta",
+  "stealth",
+  "reflection",
+  "recursive",
+  "subquadratic",
+]);
+
+function xkiroModelId(model: string): string {
+  if (!model.endsWith(FREE_SUFFIX)) return model;
+  const owner = model.slice(0, model.indexOf("/"));
+  return XKIRO_SUFFIXED_OWNERS.has(owner) ? model : withoutFreeSuffix(model);
+}
+
+/** OpenRouter garde `:free` sur ses modèles, sauf son alias `openrouter/free`. */
+function openRouterModelId(model: string): string {
+  return model.startsWith("openrouter/") ? withoutFreeSuffix(model) : model;
+}
 
 /** Consignes communes : qualité des builds UI et du Luau, ajoutées à chaque assistant. */
 const QUALITY_GUIDE = `
@@ -449,6 +493,31 @@ export async function callLuna(
   const orcarouterKey = process.env.ORCAROUTER_API_KEY;
   const openRouterKey = process.env.OPENROUTER_API_KEY;
 
+  const runFlm = (emit?: (delta: string) => void) =>
+    callOpenAiCompatible(
+      "https://flm.stonech.at/v1",
+      "flm_anonymous",
+      "auto",
+      fullSystem,
+      messages,
+      thinkingMode,
+      emit,
+      { maxTokensCap: 8192 },
+    );
+  const runGrexlabs = (emit?: (delta: string) => void) =>
+    callOpenAiCompatible(
+      "https://www.grexlabs.in/api/v1",
+      null,
+      "auto:free",
+      fullSystem,
+      messages,
+      thinkingMode,
+      emit,
+      { maxTokensCap: 8192 },
+    );
+  const runPollinations = (emit?: (delta: string) => void) =>
+    callPollinations(fullSystem, messages, emit);
+
   const pushOpenRouter = (modelId: string) => {
     if (!openRouterKey) return;
     attempts.push({
@@ -480,7 +549,7 @@ export async function callLuna(
         callOpenAiCompatible(
           "https://api.xkiro.com/v1",
           xkiroKey,
-          model.slice(6),
+          xkiroModelId(model.slice(6)),
           fullSystem,
           messages,
           thinkingMode,
@@ -524,7 +593,7 @@ export async function callLuna(
         callOpenAiCompatible(
           "https://router.requesty.ai/v1",
           requestyKey,
-          model.slice(9),
+          withoutFreeSuffix(model.slice(9)),
           fullSystem,
           messages,
           thinkingMode,
@@ -539,7 +608,7 @@ export async function callLuna(
         callOpenAiCompatible(
           "https://api.orcarouter.ai/v1",
           orcarouterKey,
-          model.slice(11),
+          withoutFreeSuffix(model.slice(11)),
           fullSystem,
           messages,
           thinkingMode,
@@ -550,7 +619,18 @@ export async function callLuna(
 
   // Modèle OpenRouter choisi explicitement (y compris les modèles `:free`).
   if (model.startsWith("openrouter/")) {
-    pushOpenRouter(model.slice("openrouter/".length));
+    pushOpenRouter(openRouterModelId(model.slice("openrouter/".length)));
+  }
+
+  // Passerelles gratuites sans clé choisies explicitement dans la palette.
+  if (model.startsWith("flm/")) {
+    attempts.push({ provider: "flm", run: runFlm });
+  }
+  if (model.startsWith("grexlabs/")) {
+    attempts.push({ provider: "grexlabs", run: runGrexlabs });
+  }
+  if (model.startsWith("pollinations/")) {
+    attempts.push({ provider: "pollinations", run: runPollinations });
   }
 
   // Repli gratuit OpenRouter (sans clé utilisateur).
@@ -679,40 +759,15 @@ export async function callLuna(
 
   // Repli sans clé, toujours disponible : même sans aucun secret configuré,
   // un modèle choisi dans la palette répond (le client n'a jamais de clé).
-  attempts.push(
-    {
-      provider: "flm",
-      run: (emit) =>
-        callOpenAiCompatible(
-          "https://flm.stonech.at/v1",
-          "flm_anonymous",
-          "auto",
-          fullSystem,
-          messages,
-          thinkingMode,
-          emit,
-          { maxTokensCap: 8192 },
-        ),
-    },
-    {
-      provider: "grexlabs",
-      run: (emit) =>
-        callOpenAiCompatible(
-          "https://www.grexlabs.in/api/v1",
-          null,
-          "auto:free",
-          fullSystem,
-          messages,
-          thinkingMode,
-          emit,
-          { maxTokensCap: 8192 },
-        ),
-    },
-    {
-      provider: "pollinations",
-      run: (emit) => callPollinations(fullSystem, messages, emit),
-    },
-  );
+  if (!model.startsWith("flm/")) {
+    attempts.push({ provider: "flm", run: runFlm });
+  }
+  if (!model.startsWith("grexlabs/")) {
+    attempts.push({ provider: "grexlabs", run: runGrexlabs });
+  }
+  if (!model.startsWith("pollinations/")) {
+    attempts.push({ provider: "pollinations", run: runPollinations });
+  }
 
   const errors: string[] = [];
   for (const attempt of attempts) {

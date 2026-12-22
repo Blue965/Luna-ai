@@ -47,6 +47,7 @@ const BRAND_ORDER: ModelBrand[] = [
   "zhipu",
   "cohere",
   "groq",
+  "other",
 ];
 
 const MODEL_GROUPS = BRAND_ORDER.map((brand) => ({
@@ -129,6 +130,11 @@ export function ModelPickerDialog({
                           {model.tag ? (
                             <span className="shrink-0 rounded-full border border-violet-400/20 bg-violet-500/10 px-1.5 py-px text-[9.5px] font-medium text-violet-300">
                               {model.tag}
+                            </span>
+                          ) : null}
+                          {model.id.endsWith(":free") ? (
+                            <span className="shrink-0 rounded-full border border-emerald-400/20 bg-emerald-500/10 px-1.5 py-px font-mono text-[9px] font-medium text-emerald-300">
+                              :free
                             </span>
                           ) : null}
                           {active ? (

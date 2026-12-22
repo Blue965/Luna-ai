@@ -235,6 +235,127 @@ describe("Luna provider fallback", () => {
     expect(body.max_tokens).toBeLessThanOrEqual(8192);
   });
 
+  it("routes keyless gateway catalog entries directly", async () => {
+    vi.stubEnv("XKIRO_API_KEY", "");
+    vi.stubEnv("ORCAROUTER_API_KEY", "");
+    vi.stubEnv("REQUESTY_API_KEY", "");
+    vi.stubEnv("GROQ_API_KEY", "");
+    vi.stubEnv("COHERE_API_KEY", "");
+    vi.stubEnv("LOVABLE_API_KEY", "");
+    vi.stubEnv("OPENROUTER_API_KEY", "");
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          choices: [{ message: { content: "Réponse FLM directe" } }],
+        }),
+        { status: 200 },
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await callLuna(
+      "Système",
+      [{ role: "user", content: "Bonjour" }],
+      "flm/auto:free",
+    );
+
+    expect(result).toEqual({
+      content: "Réponse FLM directe",
+      provider: "flm",
+      demo: false,
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      "https://flm.stonech.at/v1/chat/completions",
+    );
+    const body = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body)) as {
+      model?: string;
+    };
+    expect(body.model).toBe("auto");
+  });
+
+  it("normalizes :free palette suffixes for Requesty and OrcaRouter", async () => {
+    vi.stubEnv("XKIRO_API_KEY", "");
+    vi.stubEnv("REQUESTY_API_KEY", "requesty-test");
+    vi.stubEnv("ORCAROUTER_API_KEY", "orcarouter-test");
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            choices: [{ message: { content: "Réponse gratuite routée" } }],
+          }),
+          { status: 200 },
+        ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const requesty = await callLuna(
+      "Système",
+      [{ role: "user", content: "Bonjour" }],
+      "requesty/google/gemma-4-31b-it:free",
+    );
+    expect(requesty.provider).toBe("requesty");
+    const requestyBody = JSON.parse(
+      String(fetchMock.mock.calls[0]?.[1]?.body),
+    ) as { model?: string };
+    expect(requestyBody.model).toBe("google/gemma-4-31b-it");
+
+    const orcarouter = await callLuna(
+      "Système",
+      [{ role: "user", content: "Bonjour" }],
+      "orcarouter/deepseek/deepseek-v4.1-flash-1214-free:free",
+    );
+    expect(orcarouter.provider).toBe("orcarouter");
+    const orcaBody = JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body)) as {
+      model?: string;
+    };
+    expect(orcaBody.model).toBe("deepseek/deepseek-v4.1-flash-1214-free");
+  });
+
+  it("normalizes xKiro and OpenRouter free aliases", async () => {
+    vi.stubEnv("XKIRO_API_KEY", "xkiro-test");
+    vi.stubEnv("OPENROUTER_API_KEY", "openrouter-test");
+    vi.stubEnv("ORCAROUTER_API_KEY", "");
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            choices: [{ message: { content: "Réponse normalisée" } }],
+          }),
+          { status: 200 },
+        ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const xkiro = await callLuna(
+      "Système",
+      [{ role: "user", content: "Bonjour" }],
+      "xkiro/cohere/command-a:free",
+    );
+    expect(xkiro.provider).toBe("xkiro");
+    expect(
+      (
+        JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body)) as {
+          model?: string;
+        }
+      ).model,
+    ).toBe("cohere/command-a");
+
+    const openrouter = await callLuna(
+      "Système",
+      [{ role: "user", content: "Bonjour" }],
+      "openrouter/openrouter/free:free",
+    );
+    expect(openrouter.provider).toBe("openrouter");
+    expect(
+      (
+        JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body)) as {
+          model?: string;
+        }
+      ).model,
+    ).toBe("openrouter/free");
+  });
+
   it("chains the second keyless provider when the first one fails", async () => {
     vi.stubEnv("XKIRO_API_KEY", "");
     vi.stubEnv("ORCAROUTER_API_KEY", "");

@@ -49,6 +49,27 @@ describe("Luna model catalog", () => {
     }
   });
 
+  it("lists every keyless and free gateway with :free models", () => {
+    const free = BUILTIN_MODELS.filter((model) => model.tag === "Gratuit");
+    expect(free.length).toBeGreaterThanOrEqual(60);
+    for (const model of free) {
+      expect(model.id.endsWith(":free"), model.id).toBe(true);
+      expect(model.note.length).toBeGreaterThan(10);
+    }
+    const providers = new Set(free.map((model) => model.provider));
+    for (const provider of [
+      "FLM",
+      "GrexLabs",
+      "Pollinations",
+      "OpenRouter",
+      "xKiro",
+      "OrcaRouter",
+      "Requesty",
+    ]) {
+      expect(providers.has(provider), provider).toBe(true);
+    }
+  });
+
   it("drops unknown models from stored preferences", () => {
     expect(
       parsePreferences(JSON.stringify({ builtinModel: "inconnu/modele" }))

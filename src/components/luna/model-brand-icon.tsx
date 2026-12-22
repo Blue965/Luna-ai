@@ -22,6 +22,8 @@ const BRAND_TILES: Record<ModelBrand, string> = {
   mistral: "bg-[#14110c] ring-1 ring-amber-300/30",
   cohere: "bg-[#0b1f1a] ring-1 ring-emerald-300/25",
   groq: "bg-[#1b0d07] ring-1 ring-orange-400/30",
+  other:
+    "bg-gradient-to-br from-[#1f2937] to-[#111827] ring-1 ring-violet-300/25",
 };
 
 const OPENAI_PATH =
@@ -203,6 +205,17 @@ function BrandGlyph({ brand, size }: { brand: ModelBrand; size: number }) {
       return (
         <svg {...svgProps}>
           <path fill="#FF5A1F" d="M13.5 2 4 14h6l-1.5 8L19 9h-6.5l1-7Z" />
+        </svg>
+      );
+    case "other":
+      return (
+        <svg {...svgProps}>
+          <path
+            fill="#C4B5FD"
+            d="M12 3.2c.8 4.2 3.4 6.8 7.6 7.6-4.2.8-6.8 3.4-7.6 7.6-.8-4.2-3.4-6.8-7.6-7.6 4.2-.8 6.8-3.4 7.6-7.6Z"
+          />
+          <circle cx="18.6" cy="5.4" r="1.7" fill="#67E8F9" />
+          <circle cx="5.6" cy="18.4" r="1.3" fill="#A78BFA" />
         </svg>
       );
   }
