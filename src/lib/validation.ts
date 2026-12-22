@@ -4,6 +4,7 @@
  */
 import { z } from "zod";
 import { studioPathSchema } from "./studio-tool-validation";
+import { BUILTIN_MODELS } from "./types";
 
 const SAFE_TEXT = /^[\s\S]*$/; // Autorise les retours à la ligne, validé par longueur.
 
@@ -16,7 +17,9 @@ export const generateSchema = z.object({
     .regex(SAFE_TEXT),
   scriptType: z.enum(["Script", "LocalScript", "ModuleScript"]),
   level: z.enum(["debutant", "intermediaire", "avance"]),
-  focus: z.enum(["general", "securite", "performance", "pedagogique"]).default("general"),
+  focus: z
+    .enum(["general", "securite", "performance", "pedagogique"])
+    .default("general"),
 });
 export type GenerateInput = z.infer<typeof generateSchema>;
 
@@ -64,7 +67,9 @@ export const creationSchema = z.object({
     .min(4, "Décris ta création en quelques mots.")
     .max(1200, "La description ne peut pas dépasser 1200 caractères.")
     .regex(SAFE_TEXT),
-  style: z.enum(["auto", "cartoon", "cinematic", "anime", "minimal"]).default("auto"),
+  style: z
+    .enum(["auto", "cartoon", "cinematic", "anime", "minimal"])
+    .default("auto"),
 });
 export type CreationInput = z.infer<typeof creationSchema>;
 
@@ -108,7 +113,12 @@ export const missionPlanActionSchema = z.object({
   conversationId: z.string().uuid(),
   planId: z.string().uuid(),
   action: z.enum(["accept", "refuse"]),
-  feedback: z.string().trim().max(2000, "Le commentaire ne peut pas dépasser 2000 caractères.").optional().or(z.literal("")),
+  feedback: z
+    .string()
+    .trim()
+    .max(2000, "Le commentaire ne peut pas dépasser 2000 caractères.")
+    .optional()
+    .or(z.literal("")),
 });
 export type MissionPlanActionInput = z.infer<typeof missionPlanActionSchema>;
 
@@ -116,7 +126,14 @@ export const studioConnectionActionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.enum(["regenerate", "disconnect", "hierarchy"]) }),
   z.object({ action: z.literal("script"), chemin: studioPathSchema }),
 ]);
-export type StudioConnectionActionInput = z.infer<typeof studioConnectionActionSchema>;
+export type StudioConnectionActionInput = z.infer<
+  typeof studioConnectionActionSchema
+>;
+
+const BUILTIN_MODEL_IDS = BUILTIN_MODELS.map((model) => model.id) as [
+  string,
+  ...string[],
+];
 
 export const preferencesSchema = z.object({
   defaultLevel: z.enum(["debutant", "intermediaire", "avance"]),
@@ -124,7 +141,7 @@ export const preferencesSchema = z.object({
   defaultFocus: z.enum(["general", "securite", "performance", "pedagogique"]),
   detailLevel: z.enum(["concis", "detaille"]),
   reduceMotion: z.boolean(),
-  builtinModel: z.enum(["openai/gpt-6-astra", "google/gemini-4-argon", "openai/gpt-6-sol", "google/gemini-3.8-flash"]).optional(),
+  builtinModel: z.enum(BUILTIN_MODEL_IDS).optional(),
 });
 export type PreferencesInput = z.infer<typeof preferencesSchema>;
 
@@ -153,7 +170,10 @@ export const emailRegisterSchema = z.object({
     .trim()
     .min(3, "Le pseudo doit contenir au moins 3 caractères.")
     .max(24, "Le pseudo ne peut pas dépasser 24 caractères.")
-    .regex(PSEUDO_REGEX, "Le pseudo accepte uniquement lettres, chiffres, tirets et _ ."),
+    .regex(
+      PSEUDO_REGEX,
+      "Le pseudo accepte uniquement lettres, chiffres, tirets et _ .",
+    ),
   password: z
     .string()
     .min(8, "Le mot de passe doit contenir au moins 8 caractères.")
@@ -162,12 +182,24 @@ export const emailRegisterSchema = z.object({
 export type EmailRegisterInput = z.infer<typeof emailRegisterSchema>;
 
 export const emailLoginSchema = z.object({
-  email: z.string().trim().toLowerCase().email("Adresse email invalide.").max(200),
+  email: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .email("Adresse email invalide.")
+    .max(200),
   password: z.string().min(1, "Mot de passe requis.").max(200),
 });
 export type EmailLoginInput = z.infer<typeof emailLoginSchema>;
 
-export const AVATAR_COLORS = ["violet", "sky", "emerald", "amber", "rose", "cyan"] as const;
+export const AVATAR_COLORS = [
+  "violet",
+  "sky",
+  "emerald",
+  "amber",
+  "rose",
+  "cyan",
+] as const;
 export type AvatarColor = (typeof AVATAR_COLORS)[number];
 
 export const profileUpdateSchema = z.object({
@@ -176,7 +208,10 @@ export const profileUpdateSchema = z.object({
     .trim()
     .min(3, "Le pseudo doit contenir au moins 3 caractères.")
     .max(24, "Le pseudo ne peut pas dépasser 24 caractères.")
-    .regex(PSEUDO_REGEX, "Le pseudo accepte uniquement lettres, chiffres, tirets et _ .")
+    .regex(
+      PSEUDO_REGEX,
+      "Le pseudo accepte uniquement lettres, chiffres, tirets et _ .",
+    )
     .optional(),
   bio: z
     .string()

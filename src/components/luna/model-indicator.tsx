@@ -1,16 +1,26 @@
-
 /**
- * Indicateur compact du modèle Luna actif, affiché dans les assistants.
+ * Bouton d'ouverture de la palette de modèles IA de Luna.
+ * Affiche le logo de la marque et le nom du modèle actif.
  */
 import { apiFetch } from "@/lib/api-client";
 import { useState } from "react";
-import { Cpu } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import { ModelBrandIcon } from "@/components/luna/model-brand-icon";
 import { ModelPickerDialog } from "@/components/luna/model-picker-dialog";
 import { useLunaStore } from "@/hooks/use-luna-store";
 import { toast } from "sonner";
-import { BUILTIN_MODELS, DEFAULT_BUILTIN_MODEL, type BuiltinModelId } from "@/lib/types";
+import {
+  BUILTIN_MODELS,
+  DEFAULT_BUILTIN_MODEL,
+  type BuiltinModelId,
+} from "@/lib/types";
 
 export function ModelIndicator() {
   const user = useLunaStore((s) => s.user);
@@ -20,7 +30,10 @@ export function ModelIndicator() {
   if (!user) return null;
 
   const builtinModel = user.preferences.builtinModel ?? DEFAULT_BUILTIN_MODEL;
-  const builtinLabel = BUILTIN_MODELS.find((m) => m.id === builtinModel)?.label ?? "Modèle intégré";
+  const currentModel =
+    BUILTIN_MODELS.find((model) => model.id === builtinModel) ??
+    BUILTIN_MODELS[0];
+  if (!currentModel) return null;
 
   const pickBuiltin = async (id: BuiltinModelId) => {
     const preferences = { ...user.preferences, builtinModel: id };
@@ -32,11 +45,14 @@ export function ModelIndicator() {
       });
       if (!response.ok) throw new Error();
       setUser({ ...user, preferences });
-      toast.success(`Modèle Luna : ${BUILTIN_MODELS.find((m) => m.id === id)?.label}`);
+      toast.success(
+        `Modèle Luna : ${BUILTIN_MODELS.find((model) => model.id === id)?.label}`,
+      );
     } catch {
       toast.error("Impossible d'enregistrer le modèle.");
     }
   };
+
   return (
     <>
       <TooltipProvider delayDuration={150}>
@@ -46,15 +62,21 @@ export function ModelIndicator() {
               variant="outline"
               size="sm"
               onClick={() => setOpen(true)}
-              className="ml-auto h-8 max-w-[240px] gap-1.5 border-zinc-700 bg-zinc-900/60 px-2.5 font-mono text-[11px] text-zinc-300 hover:border-violet-500/40 hover:bg-zinc-800 hover:text-violet-200"
-              aria-label="Choisir le modèle IA"
+              className="ml-auto h-8 max-w-[240px] gap-1.5 border-white/10 bg-white/[0.03] px-2 text-[11px] font-medium text-zinc-300 hover:border-violet-400/40 hover:bg-violet-500/10 hover:text-violet-100"
+              aria-label="Ouvrir la palette de modèles IA"
+              aria-haspopup="dialog"
             >
-              <Cpu className="h-3.5 w-3.5 shrink-0 text-violet-400" aria-hidden="true" />
-              <span className="truncate">{builtinLabel}</span>
+              <ModelBrandIcon brand={currentModel.brand} size={22} />
+              <span className="truncate">{currentModel.label}</span>
+              <ChevronDown
+                className="h-3.5 w-3.5 shrink-0 text-zinc-500"
+                aria-hidden="true"
+              />
             </Button>
           </TooltipTrigger>
           <TooltipContent side="bottom" className="max-w-[280px]">
-            Modèle Luna actif : {builtinLabel} — cliquer pour changer
+            Modèle actif : {currentModel.label} — cliquer pour ouvrir la palette
+            de modèles IA
           </TooltipContent>
         </Tooltip>
       </TooltipProvider>
@@ -62,7 +84,7 @@ export function ModelIndicator() {
       <ModelPickerDialog
         open={open}
         onOpenChange={setOpen}
-        builtinModel={builtinModel}
+        builtinModel={currentModel.id}
         onPickBuiltin={(id) => void pickBuiltin(id)}
       />
     </>

@@ -6,8 +6,16 @@
  * conserve une qualité constante pour tous les comptes.
  */
 import type { AiProviderId } from "@/lib/types";
-import { GatewayError, generateImage, streamChatCompletion } from "@lovable.dev/ai-gateway";
-import { reasoningEffort, THINKING_GUIDE, type ThinkingMode } from "@/lib/mission-options";
+import {
+  GatewayError,
+  generateImage,
+  streamChatCompletion,
+} from "@lovable.dev/ai-gateway";
+import {
+  reasoningEffort,
+  THINKING_GUIDE,
+  type ThinkingMode,
+} from "@/lib/mission-options";
 
 export interface AiMessage {
   role: "user" | "assistant";
@@ -28,7 +36,15 @@ export function aiProviderLabel(): AiProviderId {
   return availableProvider();
 }
 
-const GATEWAY_MODEL = "orcarouter/qwen/qwen3.8-max";
+const GATEWAY_MODEL = "openai/gpt-6-astra";
+
+/** Modèles servis directement par la passerelle IA intégrée. */
+const GATEWAY_MODELS = new Set([
+  "openai/gpt-6-astra",
+  "google/gemini-4-argon",
+  "openai/gpt-6-sol",
+  "google/gemini-3.8-flash",
+]);
 
 /** Consignes communes : qualité des builds UI et du Luau, ajoutées à chaque assistant. */
 const QUALITY_GUIDE = `
@@ -62,17 +78,39 @@ async function callGateway(
   mode: ThinkingMode = "standard",
   onDelta?: (delta: string) => void,
 ): Promise<string> {
-  const payload = { messages: [{ role: "system" as const, content: system }, ...messages], reasoning_effort: reasoningEffort(mode) };
+  const payload = {
+    messages: [{ role: "system" as const, content: system }, ...messages],
+    reasoning_effort: reasoningEffort(mode),
+  };
   try {
     const stream = await (() => {
       switch (model) {
-        case "google/gemini-4-argon": return streamChatCompletion({ ...payload, model: "google/gemini-4-argon" });
-        case "google/gemini-3.8-flash": return streamChatCompletion({ ...payload, model: "google/gemini-3.8-flash" });
-        case "openai/gpt-6-sol": return streamChatCompletion({ ...payload, model: "openai/gpt-6-sol" });
-        case "openai/gpt-6-astra": return streamChatCompletion({ ...payload, model: "openai/gpt-6-astra" });
-        default: throw new AiGatewayError(400, "Modèle Luna inconnu. Choisis un modèle intégré disponible.");
+        case "google/gemini-4-argon":
+          return streamChatCompletion({
+            ...payload,
+            model: "google/gemini-4-argon",
+          });
+        case "google/gemini-3.8-flash":
+          return streamChatCompletion({
+            ...payload,
+            model: "google/gemini-3.8-flash",
+          });
+        case "openai/gpt-6-sol":
+          return streamChatCompletion({
+            ...payload,
+            model: "openai/gpt-6-sol",
+          });
+        case "openai/gpt-6-astra":
+          return streamChatCompletion({
+            ...payload,
+            model: "openai/gpt-6-astra",
+          });
+        default:
+          throw new AiGatewayError(
+            400,
+            "Modèle Luna inconnu. Choisis un modèle intégré disponible.",
+          );
       }
-
     })();
     let content = "";
     for await (const event of stream) {
@@ -84,16 +122,21 @@ async function callGateway(
         }
       }
     }
-    if (!content.trim()) throw new AiGatewayError(502, "Réponse du modèle vide.");
+    if (!content.trim())
+      throw new AiGatewayError(502, "Réponse du modèle vide.");
     return content;
   } catch (error) {
     if (!(error instanceof GatewayError)) throw error;
     console.error("[Luna AI] Gateway", error.code, error.ids, error.outcome);
     const status = error.httpStatus ?? 502;
-    const message = status === 429 ? "Trop de demandes. Réessaie dans quelques instants."
-      : status === 402 ? "Les crédits IA du site sont épuisés. Réessaie plus tard."
-      : status === 403 ? "Ce modèle est indisponible pour ce site."
-      : "La génération n'a pas pu aboutir. Ta demande est conservée ; vérifie avant de la relancer.";
+    const message =
+      status === 429
+        ? "Trop de demandes. Réessaie dans quelques instants."
+        : status === 402
+          ? "Les crédits IA du site sont épuisés. Réessaie plus tard."
+          : status === 403
+            ? "Ce modèle est indisponible pour ce site."
+            : "La génération n'a pas pu aboutir. Ta demande est conservée ; vérifie avant de la relancer.";
     throw new AiGatewayError(status, message);
   }
 }
@@ -109,7 +152,10 @@ function deltaContent(delta: unknown): string {
   if (Array.isArray(delta)) {
     return delta
       .map((part) =>
-        part && typeof part === "object" && "text" in part && typeof (part as { text?: unknown }).text === "string"
+        part &&
+        typeof part === "object" &&
+        "text" in part &&
+        typeof (part as { text?: unknown }).text === "string"
           ? (part as { text: string }).text
           : "",
       )
@@ -145,7 +191,12 @@ async function callOpenAiCompatible(
   });
 
   const contentType = response.headers.get("content-type") ?? "";
-  if (onDelta && response.ok && contentType.includes("text/event-stream") && response.body) {
+  if (
+    onDelta &&
+    response.ok &&
+    contentType.includes("text/event-stream") &&
+    response.body
+  ) {
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
     let buffer = "";
@@ -194,16 +245,23 @@ async function callOpenAiCompatible(
       await reader.cancel().catch(() => undefined);
       throw new AiGatewayError(502, streamError);
     }
-    if (!content.trim()) throw new AiGatewayError(502, "Réponse du modèle vide.");
+    if (!content.trim())
+      throw new AiGatewayError(502, "Réponse du modèle vide.");
     return content;
   }
 
-  const data = (await response.json().catch(() => null)) as OpenAiCompatibleResponse | null;
+  const data = (await response
+    .json()
+    .catch(() => null)) as OpenAiCompatibleResponse | null;
   if (!response.ok || data?.error) {
-    throw new AiGatewayError(response.status, data?.error?.message ?? `Le fournisseur IA a répondu ${response.status}.`);
+    throw new AiGatewayError(
+      response.status,
+      data?.error?.message ?? `Le fournisseur IA a répondu ${response.status}.`,
+    );
   }
   const content = data?.choices?.[0]?.message?.content;
-  if (!content?.trim()) throw new AiGatewayError(502, "Réponse du modèle vide.");
+  if (!content?.trim())
+    throw new AiGatewayError(502, "Réponse du modèle vide.");
   onDelta?.(content);
   return content;
 }
@@ -226,7 +284,10 @@ async function callCohere(
       model,
       messages: [
         { role: "system", content: system },
-        ...messages.map((message) => ({ role: message.role, content: message.content })),
+        ...messages.map((message) => ({
+          role: message.role,
+          content: message.content,
+        })),
       ],
       temperature: 0.25,
       max_tokens: 8192,
@@ -239,9 +300,13 @@ async function callCohere(
     error?: { message?: string };
   } | null;
   if (!response.ok || data?.error) {
-    throw new AiGatewayError(response.status, data?.error?.message ?? `Cohere a répondu ${response.status}.`);
+    throw new AiGatewayError(
+      response.status,
+      data?.error?.message ?? `Cohere a répondu ${response.status}.`,
+    );
   }
-  const content = data?.message?.content?.map((part) => part.text ?? "").join("") ?? "";
+  const content =
+    data?.message?.content?.map((part) => part.text ?? "").join("") ?? "";
   if (!content.trim()) throw new AiGatewayError(502, "Réponse Cohere vide.");
   onDelta?.(content);
   return content;
@@ -260,9 +325,12 @@ export async function callLuna(
   messages: AiMessage[],
   model: string = GATEWAY_MODEL,
   thinkingMode: ThinkingMode = "standard",
-  onDelta?: (delta: string) => void
+  onDelta?: (delta: string) => void,
 ): Promise<AiCallResult> {
-  const fullSystem = system + QUALITY_GUIDE + (thinkingMode === "thinking" ? THINKING_GUIDE : "");
+  const fullSystem =
+    system +
+    QUALITY_GUIDE +
+    (thinkingMode === "thinking" ? THINKING_GUIDE : "");
   const attempts: Array<{
     provider: AiProviderId;
     run: (emit?: (delta: string) => void) => Promise<string>;
@@ -273,56 +341,200 @@ export async function callLuna(
   const requestyKey = process.env.REQUESTY_API_KEY;
   const orcarouterKey = process.env.ORCAROUTER_API_KEY;
 
+  if (GATEWAY_MODELS.has(model) && process.env.LOVABLE_API_KEY) {
+    attempts.push({
+      provider: "lovable",
+      run: (emit) =>
+        callGateway(fullSystem, messages, model, thinkingMode, emit),
+    });
+  }
   if (model.startsWith("xkiro/") && xkiroKey) {
     attempts.push({
       provider: "xkiro",
-      run: (emit) => callOpenAiCompatible("https://api.xkiro.com/v1", xkiroKey, model.slice(6), fullSystem, messages, thinkingMode, emit),
+      run: (emit) =>
+        callOpenAiCompatible(
+          "https://api.xkiro.com/v1",
+          xkiroKey,
+          model.slice(6),
+          fullSystem,
+          messages,
+          thinkingMode,
+          emit,
+        ),
     });
   }
   if (model.startsWith("groq/") && groqKey) {
     attempts.push({
       provider: "groq",
-      run: (emit) => callOpenAiCompatible("https://api.groq.com/openai/v1", groqKey, model.slice(5), fullSystem, messages, thinkingMode, emit),
+      run: (emit) =>
+        callOpenAiCompatible(
+          "https://api.groq.com/openai/v1",
+          groqKey,
+          model.slice(5),
+          fullSystem,
+          messages,
+          thinkingMode,
+          emit,
+        ),
     });
   }
   if (model.startsWith("cohere/") && cohereKey) {
     attempts.push({
       provider: "cohere",
-      run: (emit) => callCohere(cohereKey, model.slice(7), fullSystem, messages, thinkingMode, emit),
+      run: (emit) =>
+        callCohere(
+          cohereKey,
+          model.slice(7),
+          fullSystem,
+          messages,
+          thinkingMode,
+          emit,
+        ),
     });
   }
   if (model.startsWith("requesty/") && requestyKey) {
     attempts.push({
       provider: "requesty",
-      run: (emit) => callOpenAiCompatible("https://router.requesty.ai/v1", requestyKey, model.slice(9), fullSystem, messages, thinkingMode, emit),
+      run: (emit) =>
+        callOpenAiCompatible(
+          "https://router.requesty.ai/v1",
+          requestyKey,
+          model.slice(9),
+          fullSystem,
+          messages,
+          thinkingMode,
+          emit,
+        ),
     });
   }
   if (model.startsWith("orcarouter/") && orcarouterKey) {
     attempts.push({
       provider: "orcarouter",
-      run: (emit) => callOpenAiCompatible("https://api.orcarouter.ai/v1", orcarouterKey, model.slice(11), fullSystem, messages, thinkingMode, emit),
+      run: (emit) =>
+        callOpenAiCompatible(
+          "https://api.orcarouter.ai/v1",
+          orcarouterKey,
+          model.slice(11),
+          fullSystem,
+          messages,
+          thinkingMode,
+          emit,
+        ),
     });
   }
 
   if (model.startsWith("requesty/") && requestyKey) {
     attempts.push({
       provider: "requesty",
-      run: (emit) => callOpenAiCompatible("https://router.requesty.ai/v1", requestyKey, "google/gemma-4-31b-it", fullSystem, messages, thinkingMode, emit),
+      run: (emit) =>
+        callOpenAiCompatible(
+          "https://router.requesty.ai/v1",
+          requestyKey,
+          "google/gemma-4-31b-it",
+          fullSystem,
+          messages,
+          thinkingMode,
+          emit,
+        ),
     });
   }
   if (model.startsWith("orcarouter/") && orcarouterKey) {
     attempts.push({
       provider: "orcarouter",
-      run: (emit) => callOpenAiCompatible("https://api.orcarouter.ai/v1", orcarouterKey, "z-ai/glm-5.3-flash-free", fullSystem, messages, thinkingMode, emit),
+      run: (emit) =>
+        callOpenAiCompatible(
+          "https://api.orcarouter.ai/v1",
+          orcarouterKey,
+          "z-ai/glm-5.3-flash-free",
+          fullSystem,
+          messages,
+          thinkingMode,
+          emit,
+        ),
     });
   }
 
-  if (!model.startsWith("xkiro/") && xkiroKey) attempts.push({ provider: "xkiro", run: (emit) => callOpenAiCompatible("https://api.xkiro.com/v1", xkiroKey, "qwen/qwen3.8-max:free", fullSystem, messages, thinkingMode, emit) });
-  if (!model.startsWith("groq/") && groqKey) attempts.push({ provider: "groq", run: (emit) => callOpenAiCompatible("https://api.groq.com/openai/v1", groqKey, "openai/gpt-oss-120b", fullSystem, messages, thinkingMode, emit) });
-  if (!model.startsWith("orcarouter/") && orcarouterKey) attempts.push({ provider: "orcarouter", run: (emit) => callOpenAiCompatible("https://api.orcarouter.ai/v1", orcarouterKey, "z-ai/glm-5.3-flash-free", fullSystem, messages, thinkingMode, emit) });
-  if (!model.startsWith("requesty/") && requestyKey) attempts.push({ provider: "requesty", run: (emit) => callOpenAiCompatible("https://router.requesty.ai/v1", requestyKey, "google/gemma-4-31b-it", fullSystem, messages, thinkingMode, emit) });
-  if (!model.startsWith("cohere/") && cohereKey) attempts.push({ provider: "cohere", run: (emit) => callCohere(cohereKey, "command-a-03-2025", fullSystem, messages, thinkingMode, emit) });
-  if (process.env.LOVABLE_API_KEY) attempts.push({ provider: "lovable", run: (emit) => callGateway(fullSystem, messages, "openai/gpt-6-astra", thinkingMode, emit) });
+  if (!model.startsWith("xkiro/") && xkiroKey)
+    attempts.push({
+      provider: "xkiro",
+      run: (emit) =>
+        callOpenAiCompatible(
+          "https://api.xkiro.com/v1",
+          xkiroKey,
+          "qwen/qwen3.8-max:free",
+          fullSystem,
+          messages,
+          thinkingMode,
+          emit,
+        ),
+    });
+  if (!model.startsWith("groq/") && groqKey)
+    attempts.push({
+      provider: "groq",
+      run: (emit) =>
+        callOpenAiCompatible(
+          "https://api.groq.com/openai/v1",
+          groqKey,
+          "openai/gpt-oss-120b",
+          fullSystem,
+          messages,
+          thinkingMode,
+          emit,
+        ),
+    });
+  if (!model.startsWith("orcarouter/") && orcarouterKey)
+    attempts.push({
+      provider: "orcarouter",
+      run: (emit) =>
+        callOpenAiCompatible(
+          "https://api.orcarouter.ai/v1",
+          orcarouterKey,
+          "z-ai/glm-5.3-flash-free",
+          fullSystem,
+          messages,
+          thinkingMode,
+          emit,
+        ),
+    });
+  if (!model.startsWith("requesty/") && requestyKey)
+    attempts.push({
+      provider: "requesty",
+      run: (emit) =>
+        callOpenAiCompatible(
+          "https://router.requesty.ai/v1",
+          requestyKey,
+          "google/gemma-4-31b-it",
+          fullSystem,
+          messages,
+          thinkingMode,
+          emit,
+        ),
+    });
+  if (!model.startsWith("cohere/") && cohereKey)
+    attempts.push({
+      provider: "cohere",
+      run: (emit) =>
+        callCohere(
+          cohereKey,
+          "command-a-03-2025",
+          fullSystem,
+          messages,
+          thinkingMode,
+          emit,
+        ),
+    });
+  if (process.env.LOVABLE_API_KEY)
+    attempts.push({
+      provider: "lovable",
+      run: (emit) =>
+        callGateway(
+          fullSystem,
+          messages,
+          "openai/gpt-6-astra",
+          thinkingMode,
+          emit,
+        ),
+    });
 
   const errors: string[] = [];
   for (const attempt of attempts) {
@@ -334,41 +546,62 @@ export async function callLuna(
               emitted = true;
               onDelta(delta);
             }
-          : undefined
+          : undefined,
       );
       return { content, provider: attempt.provider, demo: false };
     } catch (error) {
-      errors.push(`${attempt.provider}: ${error instanceof Error ? error.message : "erreur inconnue"}`);
-      console.warn("[Luna AI] fournisseur indisponible", attempt.provider, error);
+      errors.push(
+        `${attempt.provider}: ${error instanceof Error ? error.message : "erreur inconnue"}`,
+      );
+      console.warn(
+        "[Luna AI] fournisseur indisponible",
+        attempt.provider,
+        error,
+      );
       // Un flux déjà commencé ne doit pas être rejoué chez un autre fournisseur
       // (le texte serait dupliqué côté client).
       if (emitted) {
         throw error instanceof AiGatewayError
           ? error
-          : new AiGatewayError(502, "La réponse du modèle s'est interrompue en cours de génération.");
+          : new AiGatewayError(
+              502,
+              "La réponse du modèle s'est interrompue en cours de génération.",
+            );
       }
     }
   }
 
-  throw new AiGatewayError(502, `Aucun fournisseur IA serveur n'est disponible. ${errors.join(" · ")}`);
+  throw new AiGatewayError(
+    502,
+    `Aucun fournisseur IA serveur n'est disponible. ${errors.join(" · ")}`,
+  );
 }
 
 /* ------------------------------------------------------------------ */
 /* Créations visuelles (miniatures & items UGC)                        */
 /* ------------------------------------------------------------------ */
 
-export type CreationStyle = "auto" | "cartoon" | "cinematic" | "anime" | "minimal";
+export type CreationStyle =
+  "auto" | "cartoon" | "cinematic" | "anime" | "minimal";
 
 const CREATION_STYLE_GUIDE: Record<CreationStyle, string> = {
   auto: "Direction artistique soignée, couleurs riches et lisibles, rendu 3D haut de gamme.",
-  cartoon: "Style cartoon 3D coloré et expressif, façon gros jeu Roblox, formes rondes et lumineuses.",
-  cinematic: "Rendu 3D cinématique réaliste, éclairage volumétrique dramatique, contraste riche.",
-  anime: "Style anime cel-shaded, lignes nettes, couleurs saturées et éclairage dynamique.",
-  minimal: "Style épuré et minimaliste, formes géométriques nettes, composition aérée.",
+  cartoon:
+    "Style cartoon 3D coloré et expressif, façon gros jeu Roblox, formes rondes et lumineuses.",
+  cinematic:
+    "Rendu 3D cinématique réaliste, éclairage volumétrique dramatique, contraste riche.",
+  anime:
+    "Style anime cel-shaded, lignes nettes, couleurs saturées et éclairage dynamique.",
+  minimal:
+    "Style épuré et minimaliste, formes géométriques nettes, composition aérée.",
 };
 
 /** Construit le prompt final envoyé au générateur d'images. */
-export function buildCreationPrompt(rawPrompt: string, kind: "thumbnail" | "ugc", style: CreationStyle): string {
+export function buildCreationPrompt(
+  rawPrompt: string,
+  kind: "thumbnail" | "ugc",
+  style: CreationStyle,
+): string {
   const brief = rawPrompt.replace(/\s+/g, " ").trim();
   const styleGuide = CREATION_STYLE_GUIDE[style];
   if (kind === "thumbnail") {
@@ -389,40 +622,61 @@ export function buildCreationPrompt(rawPrompt: string, kind: "thumbnail" | "ugc"
   ].join(" ");
 }
 
-const CREATION_MODELS = ["google/gemini-3.1-flash-image", "google/gemini-2.5-flash-image"] as const;
+const CREATION_MODELS = [
+  "google/gemini-3.1-flash-image",
+  "google/gemini-2.5-flash-image",
+] as const;
 
 function imageError(error: unknown): AiGatewayError {
   if (error instanceof AiGatewayError) return error;
   if (error instanceof GatewayError) {
     console.error("[Luna AI] Gateway image", error.code, error.httpStatus);
-    if (
-      error.code === "configuration_error" ||
-      error.httpStatus === 500
-    ) {
+    if (error.code === "configuration_error" || error.httpStatus === 500) {
       return new AiGatewayError(
         503,
         "La génération d'images n'est pas configurée sur ce serveur (clé IA manquante).",
       );
     }
     if (error.code === "authentication_error" || error.httpStatus === 401) {
-      return new AiGatewayError(503, "La clé du service d'images est invalide. Vérifie la configuration Lovable.");
+      return new AiGatewayError(
+        503,
+        "La clé du service d'images est invalide. Vérifie la configuration Lovable.",
+      );
     }
     if (error.code === "payment_required") {
-      return new AiGatewayError(402, "Les crédits IA du site sont épuisés. Réessaie plus tard.");
+      return new AiGatewayError(
+        402,
+        "Les crédits IA du site sont épuisés. Réessaie plus tard.",
+      );
     }
     if (error.code === "rate_limited" || error.httpStatus === 429) {
-      return new AiGatewayError(429, "Trop de générations d'images. Réessaie dans quelques instants.");
+      return new AiGatewayError(
+        429,
+        "Trop de générations d'images. Réessaie dans quelques instants.",
+      );
     }
     if (error.code === "timeout") {
-      return new AiGatewayError(504, "La génération d'image a expiré. Réessaie avec une demande plus courte.");
+      return new AiGatewayError(
+        504,
+        "La génération d'image a expiré. Réessaie avec une demande plus courte.",
+      );
     }
-    return new AiGatewayError(502, "La génération d'image n'a pas pu aboutir. Réessaie dans un instant.");
+    return new AiGatewayError(
+      502,
+      "La génération d'image n'a pas pu aboutir. Réessaie dans un instant.",
+    );
   }
   console.error("[Luna AI] image", error);
-  return new AiGatewayError(502, "La génération d'image n'a pas pu aboutir. Réessaie dans un instant.");
+  return new AiGatewayError(
+    502,
+    "La génération d'image n'a pas pu aboutir. Réessaie dans un instant.",
+  );
 }
 
-async function toDataUrl(item: { b64_json?: string; url?: string }): Promise<string | null> {
+async function toDataUrl(item: {
+  b64_json?: string;
+  url?: string;
+}): Promise<string | null> {
   if (item.b64_json) {
     const raw = item.b64_json.trim();
     return raw.startsWith("data:") ? raw : `data:image/png;base64,${raw}`;
@@ -430,9 +684,12 @@ async function toDataUrl(item: { b64_json?: string; url?: string }): Promise<str
   if (item.url) {
     if (item.url.startsWith("data:")) return item.url;
     try {
-      const response = await fetch(item.url, { signal: AbortSignal.timeout(30_000) });
+      const response = await fetch(item.url, {
+        signal: AbortSignal.timeout(30_000),
+      });
       if (!response.ok) return null;
-      const type = response.headers.get("content-type")?.split(";")[0] || "image/png";
+      const type =
+        response.headers.get("content-type")?.split(";")[0] || "image/png";
       const buffer = Buffer.from(await response.arrayBuffer());
       return `data:${type};base64,${buffer.toString("base64")}`;
     } catch {
@@ -453,7 +710,10 @@ export async function generateCreationImage(
 ): Promise<{ image: string; fullPrompt: string }> {
   const fullPrompt = buildCreationPrompt(rawPrompt, kind, style);
   if (!process.env.LOVABLE_API_KEY) {
-    throw new AiGatewayError(503, "La génération d'images n'est pas configurée sur ce serveur (LOVABLE_API_KEY manquante).");
+    throw new AiGatewayError(
+      503,
+      "La génération d'images n'est pas configurée sur ce serveur (LOVABLE_API_KEY manquante).",
+    );
   }
   const aspect_ratio = kind === "thumbnail" ? "16:9" : "1:1";
   let lastError: unknown = null;
@@ -468,13 +728,22 @@ export async function generateCreationImage(
       const first = data?.data?.[0];
       const image = first ? await toDataUrl(first) : null;
       if (image) return { image, fullPrompt };
-      lastError = new AiGatewayError(502, "Le modèle d'image n'a renvoyé aucune image.");
+      lastError = new AiGatewayError(
+        502,
+        "Le modèle d'image n'a renvoyé aucune image.",
+      );
     } catch (error) {
       lastError = error;
       if (
         error instanceof GatewayError &&
-        ["configuration_error", "authentication_error", "payment_required", "rate_limited"].includes(error.code)
-      ) break;
+        [
+          "configuration_error",
+          "authentication_error",
+          "payment_required",
+          "rate_limited",
+        ].includes(error.code)
+      )
+        break;
     }
   }
   throw imageError(lastError);

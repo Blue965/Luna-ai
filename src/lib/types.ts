@@ -9,7 +9,8 @@ export type ScriptType = "Script" | "LocalScript" | "ModuleScript";
 
 export type ScriptLevel = "debutant" | "intermediaire" | "avance";
 
-export type ScriptFocus = "general" | "securite" | "performance" | "pedagogique";
+export type ScriptFocus =
+  "general" | "securite" | "performance" | "pedagogique";
 
 export type ViewId =
   | "landing"
@@ -25,21 +26,213 @@ export type ViewId =
 /** Type de création visuelle (miniature de jeu ou item UGC). */
 export type CreationKind = "thumbnail" | "ugc";
 
-export type AiProviderId = "lovable" | "xkiro" | "groq" | "requesty" | "orcarouter" | "cohere" | "zai" | "openai" | "anthropic" | "demo";
+export type AiProviderId =
+  | "lovable"
+  | "xkiro"
+  | "groq"
+  | "requesty"
+  | "orcarouter"
+  | "cohere"
+  | "zai"
+  | "openai"
+  | "anthropic"
+  | "demo";
+
+/** Marque d'un modèle IA (utilisée pour les logos de la palette). */
+export type ModelBrand =
+  | "openai"
+  | "google"
+  | "anthropic"
+  | "deepseek"
+  | "qwen"
+  | "zhipu"
+  | "xai"
+  | "meta"
+  | "mistral"
+  | "cohere"
+  | "groq";
+
+/** Libellés lisibles des marques de modèles IA. */
+export const MODEL_BRAND_LABELS: Record<ModelBrand, string> = {
+  openai: "OpenAI",
+  google: "Google Gemini",
+  anthropic: "Anthropic Claude",
+  deepseek: "DeepSeek",
+  qwen: "Qwen · Alibaba",
+  zhipu: "Z.ai · GLM",
+  xai: "xAI",
+  meta: "Meta",
+  mistral: "Mistral AI",
+  cohere: "Cohere",
+  groq: "Groq",
+};
+
+export interface BuiltinModel {
+  id: string;
+  label: string;
+  note: string;
+  brand: ModelBrand;
+  provider: string;
+  tag?: string;
+}
 
 /** Préférences d'interface stockées côté compte (JSON). */
 export const BUILTIN_MODELS = [
-  { id: "orcarouter/qwen/qwen3.8-max", label: "Qwen 3.8 Max", note: "OrcaRouter — puissant pour le code et les jeux" },
-  { id: "orcarouter/z-ai/glm-5.3-flash-free", label: "GLM 5.3 Flash Free", note: "OrcaRouter — gratuit, rapide et polyvalent" },
-  { id: "requesty/gpt-6-luna", label: "GPT-6 Luna", note: "Requesty — modèle phare pour les jeux complexes" },
-  { id: "xkiro/qwen/qwen3.8-max:free", label: "Qwen 3.8 Max Free", note: "xKiro — gratuit, puissant pour le code" },
-  { id: "groq/openai/gpt-oss-120b", label: "GPT OSS 120B", note: "Groq — très rapide, excellent pour le code" },
-  { id: "groq/openai/gpt-oss-20b", label: "GPT OSS 20B", note: "Groq — ultra rapide pour les tâches simples" },
-  { id: "requesty/google/gemma-4-31b-it", label: "Gemma 4 31B", note: "Requesty — modèle gratuit, repli intelligent" },
-  { id: "cohere/command-a-03-2025", label: "Command A", note: "Cohere — raisonnement et systèmes" },
-] as const;
+  {
+    id: "openai/gpt-6-astra",
+    label: "GPT-6 Astra",
+    note: "Le plus fort pour le code, les UI et les systèmes complexes.",
+    brand: "openai",
+    provider: "Luna Gateway",
+    tag: "Recommandé",
+  },
+  {
+    id: "requesty/gpt-6-luna",
+    label: "GPT-6 Luna",
+    note: "Le modèle phare de Luna pour les jeux complexes et créatifs.",
+    brand: "openai",
+    provider: "Requesty",
+    tag: "Créatif",
+  },
+  {
+    id: "openai/gpt-6-sol",
+    label: "GPT-6 Sol",
+    note: "Équilibré et rapide pour les missions du quotidien.",
+    brand: "openai",
+    provider: "Luna Gateway",
+    tag: "Équilibré",
+  },
+  {
+    id: "groq/openai/gpt-oss-120b",
+    label: "GPT OSS 120B",
+    note: "Très rapide et excellent pour le code, via Groq.",
+    brand: "openai",
+    provider: "Groq",
+    tag: "Rapide",
+  },
+  {
+    id: "groq/openai/gpt-oss-20b",
+    label: "GPT OSS 20B",
+    note: "Ultra rapide pour les tâches simples, via Groq.",
+    brand: "openai",
+    provider: "Groq",
+    tag: "Ultra rapide",
+  },
+  {
+    id: "google/gemini-4-argon",
+    label: "Gemini 4 Argon",
+    note: "Très fort sur les gros scripts et les architectures ambitieuses.",
+    brand: "google",
+    provider: "Luna Gateway",
+    tag: "Puissant",
+  },
+  {
+    id: "google/gemini-3.8-flash",
+    label: "Gemini 3.8 Flash",
+    note: "Le plus rapide pour les relances et les petites tâches.",
+    brand: "google",
+    provider: "Luna Gateway",
+    tag: "Rapide",
+  },
+  {
+    id: "requesty/google/gemma-4-31b-it",
+    label: "Gemma 4 31B",
+    note: "Modèle Google gratuit, repli intelligent.",
+    brand: "google",
+    provider: "Requesty",
+    tag: "Gratuit",
+  },
+  {
+    id: "requesty/anthropic/claude-sonnet-4-5",
+    label: "Claude Sonnet 4.5",
+    note: "Excellent en code, architecture et explications claires.",
+    brand: "anthropic",
+    provider: "Requesty",
+    tag: "Raisonnement",
+  },
+  {
+    id: "requesty/anthropic/claude-opus-4-1",
+    label: "Claude Opus 4.1",
+    note: "Le plus capable de la famille Claude pour les projets complexes.",
+    brand: "anthropic",
+    provider: "Requesty",
+    tag: "Premium",
+  },
+  {
+    id: "requesty/deepseek/deepseek-reasoner",
+    label: "DeepSeek Reasoner",
+    note: "Fort en logique, maths et génération de code.",
+    brand: "deepseek",
+    provider: "Requesty",
+    tag: "Raisonnement",
+  },
+  {
+    id: "requesty/deepseek/deepseek-chat",
+    label: "DeepSeek Chat",
+    note: "Polyvalent et très efficace pour les échanges rapides.",
+    brand: "deepseek",
+    provider: "Requesty",
+    tag: "Efficace",
+  },
+  {
+    id: "orcarouter/qwen/qwen3.8-max",
+    label: "Qwen 3.8 Max",
+    note: "Puissant pour le code et les jeux, via OrcaRouter.",
+    brand: "qwen",
+    provider: "OrcaRouter",
+    tag: "Code",
+  },
+  {
+    id: "xkiro/qwen/qwen3.8-max:free",
+    label: "Qwen 3.8 Max Free",
+    note: "Gratuit et puissant pour le code, via xKiro.",
+    brand: "qwen",
+    provider: "xKiro",
+    tag: "Gratuit",
+  },
+  {
+    id: "requesty/xai/grok-4",
+    label: "Grok 4",
+    note: "Réactif et direct, idéal pour brainstormer.",
+    brand: "xai",
+    provider: "Requesty",
+    tag: "Temps réel",
+  },
+  {
+    id: "groq/llama-3.3-70b-versatile",
+    label: "Llama 3.3 70B",
+    note: "Open-weight polyvalent et ultra rapide sur Groq.",
+    brand: "meta",
+    provider: "Groq",
+    tag: "Rapide",
+  },
+  {
+    id: "requesty/mistralai/mistral-large-3",
+    label: "Mistral Large 3",
+    note: "Efficace, rapide et respectueux de la vie privée.",
+    brand: "mistral",
+    provider: "Requesty",
+    tag: "Européen",
+  },
+  {
+    id: "orcarouter/z-ai/glm-5.3-flash-free",
+    label: "GLM 5.3 Flash Free",
+    note: "Gratuit, rapide et polyvalent pour les tâches courantes.",
+    brand: "zhipu",
+    provider: "OrcaRouter",
+    tag: "Gratuit",
+  },
+  {
+    id: "cohere/command-a-03-2025",
+    label: "Command A",
+    note: "Raisonnement et systèmes, via Cohere.",
+    brand: "cohere",
+    provider: "Cohere",
+    tag: "Systèmes",
+  },
+] as const satisfies readonly BuiltinModel[];
 export type BuiltinModelId = (typeof BUILTIN_MODELS)[number]["id"];
-export const DEFAULT_BUILTIN_MODEL: BuiltinModelId = "orcarouter/qwen/qwen3.8-max";
+export const DEFAULT_BUILTIN_MODEL: BuiltinModelId = "openai/gpt-6-astra";
 
 export interface UserPreferences {
   defaultLevel: ScriptLevel;
@@ -152,7 +345,8 @@ export interface PlanStep {
 }
 
 /** Statut global d'un plan : proposé → accepté/refusé → terminé. */
-export type PlanStatus = "proposed" | "accepted" | "refused" | "completed" | "cancelled";
+export type PlanStatus =
+  "proposed" | "accepted" | "refused" | "completed" | "cancelled";
 
 export interface ActionPlanView {
   id: string;
@@ -273,7 +467,8 @@ export const ASSISTANT_META: Record<
 > = {
   mission: {
     label: "Chat Luna",
-    description: "Chat avec outils Roblox Studio, plan d'action accepté étape par étape.",
+    description:
+      "Chat avec outils Roblox Studio, plan d'action accepté étape par étape.",
     icon: "bot",
   },
   atelier: {

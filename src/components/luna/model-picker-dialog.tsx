@@ -1,4 +1,17 @@
-import { Check, Cpu } from "lucide-react";
+/**
+ * Palette de modèles IA de Luna : recherche instantanée, logos de marque
+ * (OpenAI, Google Gemini, Claude, DeepSeek, Qwen, Groq…) et sélection
+ * enregistrée sur le compte.
+ */
+import { Check, Command as CommandIcon, Sparkles } from "lucide-react";
+import {
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from "@/components/ui/command";
 import {
   Dialog,
   DialogContent,
@@ -6,8 +19,14 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { ModelBrandIcon } from "@/components/luna/model-brand-icon";
 import { cn } from "@/lib/utils";
-import { BUILTIN_MODELS, type BuiltinModelId } from "@/lib/types";
+import {
+  BUILTIN_MODELS,
+  MODEL_BRAND_LABELS,
+  type BuiltinModelId,
+  type ModelBrand,
+} from "@/lib/types";
 
 export interface ModelPickerDialogProps {
   open: boolean;
@@ -15,6 +34,25 @@ export interface ModelPickerDialogProps {
   builtinModel: BuiltinModelId;
   onPickBuiltin: (id: BuiltinModelId) => void;
 }
+
+const BRAND_ORDER: ModelBrand[] = [
+  "openai",
+  "google",
+  "anthropic",
+  "deepseek",
+  "qwen",
+  "xai",
+  "meta",
+  "mistral",
+  "zhipu",
+  "cohere",
+  "groq",
+];
+
+const MODEL_GROUPS = BRAND_ORDER.map((brand) => ({
+  brand,
+  models: BUILTIN_MODELS.filter((model) => model.brand === brand),
+})).filter((group) => group.models.length > 0);
 
 export function ModelPickerDialog({
   open,
@@ -24,46 +62,105 @@ export function ModelPickerDialog({
 }: ModelPickerDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-xl border-zinc-800 bg-zinc-900">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2 text-zinc-100">
-            <Cpu className="h-4 w-4 text-violet-400" aria-hidden="true" />
-            Choisir le modèle Luna
+      <DialogContent className="overflow-hidden gap-0 rounded-2xl border-white/10 bg-[#0c0c15] p-0 text-zinc-100 shadow-2xl shadow-violet-950/60 sm:max-w-[680px] sm:rounded-2xl [&>button]:right-5 [&>button]:top-5 [&>button]:text-zinc-500 [&>button:hover]:text-zinc-100">
+        <DialogHeader className="border-b border-white/[0.07] px-5 py-4 pr-12 text-left">
+          <DialogTitle className="flex items-center gap-2.5 text-[15px] font-semibold tracking-tight text-zinc-50">
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-violet-400/30 bg-violet-500/15 text-violet-300">
+              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+            </span>
+            Palette de modèles IA
+            <span className="ml-auto rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 font-mono text-[10px] font-normal text-zinc-500">
+              {BUILTIN_MODELS.length} modèles
+            </span>
           </DialogTitle>
-          <DialogDescription className="text-[13px] leading-relaxed text-zinc-400">
-            Tous les modèles sont hébergés côté serveur. Aucun compte externe ou clé API
-            n&apos;est nécessaire.
+          <DialogDescription className="text-[12px] leading-relaxed text-zinc-500">
+            Choisis le cerveau de Luna pour tes prochaines demandes. Le
+            changement est enregistré immédiatement sur ton compte.
           </DialogDescription>
         </DialogHeader>
 
-        <div className="grid gap-2 sm:grid-cols-2">
-          {BUILTIN_MODELS.map((model) => (
-            <button
-              key={model.id}
-              type="button"
-              onClick={() => {
-                onPickBuiltin(model.id);
-                onOpenChange(false);
-              }}
-              className={cn(
-                "rounded-lg border px-3 py-3 text-left transition-colors",
-                builtinModel === model.id
-                  ? "border-violet-500/60 bg-violet-500/10"
-                  : "border-zinc-800 hover:border-zinc-700 hover:bg-zinc-900",
-              )}
-            >
-              <span className="flex items-center gap-2 text-[13px] font-medium text-zinc-100">
-                {builtinModel === model.id ? (
-                  <Check className="h-3.5 w-3.5 text-violet-400" aria-hidden="true" />
-                ) : null}
-                {model.label}
-              </span>
-              <span className="mt-1 block text-[11.5px] leading-relaxed text-zinc-500">
-                {model.note}
-              </span>
-            </button>
-          ))}
-        </div>
+        <Command
+          shouldFilter
+          className="bg-transparent text-zinc-100 [&_[cmdk-input-wrapper]]:border-b [&_[cmdk-input-wrapper]]:border-white/[0.07] [&_[cmdk-input-wrapper]]:px-4"
+        >
+          <CommandInput
+            autoFocus
+            placeholder="Rechercher un modèle, une marque, un fournisseur…"
+            className="h-11 text-[13px] text-zinc-100 placeholder:text-zinc-500"
+          />
+          <CommandList className="max-h-[min(54vh,440px)] scrollbar-thin px-2 py-2">
+            <CommandEmpty className="py-10 text-center text-[12.5px] text-zinc-500">
+              Aucun modèle ne correspond à cette recherche.
+            </CommandEmpty>
+            {MODEL_GROUPS.map(({ brand, models }) => (
+              <CommandGroup
+                key={brand}
+                heading={
+                  <span className="flex items-center gap-1.5">
+                    <ModelBrandIcon brand={brand} size={16} />
+                    {MODEL_BRAND_LABELS[brand]}
+                  </span>
+                }
+                className="mb-1 [&_[cmdk-group-heading]]:flex [&_[cmdk-group-heading]]:items-center [&_[cmdk-group-heading]]:gap-1.5 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:font-mono [&_[cmdk-group-heading]]:text-[10px] [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-[0.16em] [&_[cmdk-group-heading]]:text-zinc-500"
+              >
+                {models.map((model) => {
+                  const active = builtinModel === model.id;
+                  return (
+                    <CommandItem
+                      key={model.id}
+                      value={`${model.label} ${model.provider} ${MODEL_BRAND_LABELS[model.brand]} ${model.tag ?? ""} ${model.note}`}
+                      onSelect={() => {
+                        onPickBuiltin(model.id);
+                        onOpenChange(false);
+                      }}
+                      className={cn(
+                        "group flex cursor-pointer items-center !gap-3 !rounded-xl !px-2.5 !py-2.5 text-left outline-none transition-colors",
+                        "data-[selected=true]:!bg-violet-500/10 data-[selected=true]:!text-zinc-100",
+                        active &&
+                          "bg-violet-500/[0.08] ring-1 ring-inset ring-violet-400/25",
+                      )}
+                    >
+                      <ModelBrandIcon brand={model.brand} size={34} />
+                      <span className="min-w-0 flex-1">
+                        <span className="flex min-w-0 items-center gap-1.5">
+                          <span className="truncate text-[13px] font-medium text-zinc-100">
+                            {model.label}
+                          </span>
+                          {model.tag ? (
+                            <span className="shrink-0 rounded-full border border-violet-400/20 bg-violet-500/10 px-1.5 py-px text-[9.5px] font-medium text-violet-300">
+                              {model.tag}
+                            </span>
+                          ) : null}
+                          {active ? (
+                            <Check
+                              className="ml-1 h-3 w-3 shrink-0 text-violet-300"
+                              aria-hidden="true"
+                            />
+                          ) : null}
+                        </span>
+                        <span className="mt-0.5 block truncate text-[11.5px] text-zinc-500">
+                          {model.note}
+                        </span>
+                      </span>
+                      <span className="hidden shrink-0 rounded-full border border-white/[0.07] bg-white/[0.03] px-2 py-0.5 font-mono text-[9.5px] text-zinc-500 sm:inline">
+                        {model.provider}
+                      </span>
+                    </CommandItem>
+                  );
+                })}
+              </CommandGroup>
+            ))}
+          </CommandList>
+          <div className="flex items-center justify-between gap-3 border-t border-white/[0.07] px-4 py-2.5 text-[10.5px] text-zinc-500">
+            <span className="flex items-center gap-1.5">
+              <CommandIcon className="h-3 w-3" aria-hidden="true" />
+              Recherche instantanée
+            </span>
+            <span className="hidden sm:inline">
+              Entrée pour choisir · Échap pour fermer
+            </span>
+          </div>
+        </Command>
       </DialogContent>
     </Dialog>
   );

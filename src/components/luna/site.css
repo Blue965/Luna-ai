@@ -3347,12 +3347,16 @@
   max-width: 210px;
   height: 30px;
   margin-left: 0;
+  gap: 6px;
+  padding: 0 9px 0 5px;
   border-color: rgba(255, 255, 255, 0.09);
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.03);
-  color: #a9a9c0;
-  font-family: var(--font-mono, monospace);
-  font-size: 10.5px;
+  color: #b7b7cc;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 550;
+  white-space: nowrap;
 }
 .mwx-model button:hover {
   border-color: rgba(167, 139, 250, 0.4);
