@@ -413,7 +413,7 @@ function Hero() {
             <Download size={13} className="text-violet-300" />
             Télécharger Luna Desktop pour Windows (.exe)
             <span className="rounded-full bg-violet-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-violet-200">
-              POC lecture seule
+              Chat Luna + MCP Studio
             </span>
           </a>
         </div>
@@ -897,7 +897,7 @@ function FeaturesSection() {
               target="_blank"
               rel="noreferrer noopener"
               className="btn-ghost mt-1 -ml-2 !h-8 !text-[12.5px] !text-violet-300"
-              title="Luna Desktop — POC Windows en lecture seule vers le MCP de Roblox Studio"
+              title="Luna Desktop — chat Luna complet dans une app Windows avec pont MCP local vers Roblox Studio"
             >
               Luna Desktop (Windows .exe) <Download size={14} />
             </a>

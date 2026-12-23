@@ -1,24 +1,32 @@
-# Luna Desktop (étape 1 — POC Tauri + Roblox Studio MCP)
+# Luna Desktop (v0.2.0 — chat Luna + pont MCP Roblox Studio)
 
-Application desktop **Rust + UI HTML intégrée** (Tauri 2) pour préparer le pont
-local entre Luna AI et le serveur MCP intégré de Roblox Studio.
+Application Windows **Rust + Tauri 2** qui ouvre le vrai site Luna dans une
+fenêtre native et le relie au serveur **MCP local de Roblox Studio**.
 
-Cette première étape est volontairement **en lecture seule** :
+## Ce que fait l'application
 
-- l'app lance le pont `StudioMCP` local de Roblox Studio ;
-- elle fait le handshake MCP (`initialize` → `notifications/initialized`) ;
-- elle récupère les outils avec `tools/list` ;
-- elle affiche l'état de connexion, les informations serveur et les 50 outils
-  exposés par Studio (recherche + filtres lecture / écriture / destructif) ;
-- **elle n'appelle jamais `tools/call`** : aucun outil n'est exécuté dans Studio.
+- la fenêtre Tauri charge l'application Luna complète
+  (`https://luna-studio-ai.vercel.app`) : chat, agent, plans, modèles,
+  historique et compte Luna existant ;
+- un widget **Luna Desktop** en bas à droite lance le pont `StudioMCP` local de
+  Roblox Studio, fait le handshake MCP (`initialize`), lit les outils avec
+  `tools/list` et affiche l'état de connexion + les 50 outils ;
+- le pont est toujours **en lecture seule** : aucun `tools/call` n'est envoyé,
+  aucun outil n'est exécuté dans Studio ;
+- aucune clé API ni secret n'est embarqué dans l'application ; l'IA et les
+  modèles restent côté serveur Luna ;
+- l'origine distante autorisée par l'ACL Tauri est uniquement
+  `https://luna-studio-ai.vercel.app/*`, pour deux commandes locales en lecture
+  seule (`app_info` et `studio_probe`).
 
-La connexion au compte Luna, la conservation d'une session MCP longue durée et
-l'exécution des actions Luna viendront dans les étapes suivantes.
+La connexion au compte se fait via la fenêtre Clerk intégrée (Google, Discord
+ou e-mail/mot de passe), comme sur le site. La session est ensuite conservée par
+WebView2. L'échange de jeton avec le navigateur système pour éviter toute
+connexion au premier lancement viendra dans une étape suivante.
 
 ## Prérequis
 
 - Windows 10/11 avec **WebView2** (déjà présent sur Windows 11) ;
-- **Rust** stable (`rustup`, cible `x86_64-pc-windows-msvc`) ;
 - la dernière version de **Roblox Studio** ;
 - Roblox Studio ouvert avec un lieu chargé ;
 - dans Studio : **Assistant → … → Manage MCP Servers → Enable Studio as MCP server**.
@@ -26,17 +34,17 @@ l'exécution des actions Luna viendront dans les étapes suivantes.
 Roblox Studio n'est pas officiellement disponible sur Linux ; le pont cible
 Windows (macOS est prévu dans le code de résolution du lanceur).
 
-## Lancer le POC
+## Télécharger / lancer
+
+Version compilée Windows (GitHub Releases) :
+
+<https://github.com/Blue965/Luna-ai/releases/download/desktop-v0.2.0/Luna-Desktop-0.2.0-windows-x64.exe>
 
 Depuis la racine du dépôt :
 
 ```powershell
 cargo run --manifest-path desktop/src-tauri/Cargo.toml
 ```
-
-Version compilée Windows (archive GitHub Releases) :
-
-<https://github.com/Blue965/Luna-ai/releases/download/desktop-v0.1.0/Luna-Desktop-0.1.0-windows-x64.exe>
 
 Pour reconstruire l'exécutable release :
 
@@ -70,41 +78,41 @@ console `cmd.exe`) :
    le plus récent ;
 4. sous macOS : `/Applications/RobloxStudio.app/Contents/MacOS/StudioMCP`.
 
-Le lanceur trouvé est affiché dans l'interface et dans la sortie de `probe`.
-
 ## Structure
 
 ```text
 desktop/
-├── ui/                     # interface HTML/CSS/JS intégrée par Tauri
-│   ├── index.html
-│   ├── styles.css
-│   └── app.js
+├── ui/                     # écran HTML local de secours (Tauri frontendDist)
 └── src-tauri/
     ├── Cargo.toml
-    ├── tauri.conf.json
-    ├── capabilities/default.json
+    ├── build.rs            # manifeste ACL des commandes app_info / studio_probe
+    ├── tauri.conf.json     # fenêtre Tauri pointant vers l'app Luna
+    ├── capabilities/default.json # origine Luna distante + permissions
     ├── examples/probe.rs   # test CLI du pont MCP
     └── src/
         ├── main.rs
         ├── lib.rs          # commandes Tauri studio_probe / app_info
         └── mcp.rs          # client MCP stdio (JSON-RPC 2.0)
+
+src/lib/desktop-bridge.ts               # détection Tauri + invoke côté site
+src/components/luna/desktop-studio-widget.tsx # widget Studio MCP (Tauri only)
 ```
 
-## Sécurité du POC
+## Sécurité
 
-- transport **stdio local** uniquement : aucun port réseau n'est ouvert ;
-- aucun secret, aucune clé API et aucune session Clerk dans cette étape ;
-- la CSP Tauri limite le chargement aux fichiers embarqués (`'self'`) ;
-- les métadonnées des outils sont affichées avec `textContent` (pas de HTML
-  injecté) ;
-- seule la liste des outils est lue ; aucune action n'est envoyée à Studio.
+- transport **stdio local** uniquement : aucun port réseau n'est ouvert par le
+  pont MCP ;
+- l'ACL Tauri n'autorise que `app_info` et `studio_probe` pour l'origine Luna,
+  et ces commandes sont en lecture seule ;
+- seule la liste des outils est lue ; aucune action n'est envoyée à Studio ;
+- les métadonnées des outils sont affichées via React (pas de HTML injecté) ;
+- aucun secret, aucune clé API et aucun jeton n'est écrit dans le dépôt.
 
 ## Suite prévue
 
-1. session MCP persistante + première commande Luna mappée vers `tools/call`
-   (avec confirmation locale pour les actions sensibles) ;
-2. authentification device/OAuth via le navigateur système + jeton dans le
-   gestionnaire d'identifiants Windows (même compte Luna, pas de compte séparé) ;
-3. pont serveur Luna ↔ desktop pour exécuter les plans acceptés via le MCP de
-   Studio, tout en gardant l'ancien plugin pour le web seul.
+1. session MCP persistante + premier `tools/call` pour exécuter les plans Luna
+   acceptés dans Studio (avec confirmation locale pour les actions sensibles) ;
+2. authentification automatique via le navigateur système + jeton appareil dans
+   le gestionnaire d'identifiants Windows (même compte Luna, pas de compte
+   séparé) ;
+3. conservation de l'ancien plugin pour les utilisateurs du site uniquement.

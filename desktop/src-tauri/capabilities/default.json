@@ -5,5 +5,9 @@
   "remote": {
     "urls": ["https://luna-studio-ai.vercel.app/*"]
   },
-  "permissions": ["core:default"]
+  "permissions": [
+    "core:default",
+    "allow-app-info",
+    "allow-studio-probe"
+  ]
 }
