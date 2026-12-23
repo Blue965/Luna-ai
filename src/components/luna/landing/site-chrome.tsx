@@ -9,6 +9,7 @@ import {
 import { LunaLogo } from "@/components/luna/logo";
 import { UserAvatar } from "@/components/luna/user-avatar";
 import { useLunaStore } from "@/hooks/use-luna-store";
+import { DESKTOP_DOWNLOAD_URL } from "@/lib/desktop-download";
 import { useOpenAuth, useStartLuna } from "./use-start-luna";
 
 const NAV_LINKS = [
@@ -208,6 +209,7 @@ const FOOTER_COLUMNS: Array<{
     links: [
       { label: "Questions fréquentes", href: "#faq" },
       { label: "Télécharger le plugin", href: "/api/public/plugin" },
+      { label: "Luna Desktop (Windows .exe)", href: DESKTOP_DOWNLOAD_URL },
       { label: "Confidentialité", href: "/privacy" },
       { label: "Conditions d'utilisation", href: "/terms" },
     ],

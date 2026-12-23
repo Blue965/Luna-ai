@@ -34,6 +34,18 @@ Depuis la racine du dépôt :
 cargo run --manifest-path desktop/src-tauri/Cargo.toml
 ```
 
+Version compilée Windows (archive GitHub Releases) :
+
+<https://github.com/Blue965/Luna-ai/releases/download/desktop-v0.1.0/Luna-Desktop-0.1.0-windows-x64.exe>
+
+Pour reconstruire l'exécutable release :
+
+```powershell
+cargo build --release --manifest-path desktop/src-tauri/Cargo.toml
+```
+
+Le binaire est produit dans `desktop/src-tauri/target/release/luna-desktop.exe`.
+
 Pour tester uniquement le pont MCP en ligne de commande (sans interface) :
 
 ```powershell

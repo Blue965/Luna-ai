@@ -43,6 +43,7 @@ import {
 import { useLunaStore } from "@/hooks/use-luna-store";
 import { SiteHeader, SiteFooter } from "./site-chrome";
 import { useStartLuna, type StartMode } from "./use-start-luna";
+import { DESKTOP_DOWNLOAD_URL } from "@/lib/desktop-download";
 
 const scripts = {
   "ServerScriptService/DriftService": `-- Calcul du score de dérapage
@@ -400,6 +401,21 @@ function Hero() {
           <span className="inline-flex items-center gap-1.5">
             <Check size={14} className="text-emerald-400" /> Plugin Studio inclus
           </span>
+        </div>
+
+        <div className="mt-4 flex justify-center">
+          <a
+            href={DESKTOP_DOWNLOAD_URL}
+            target="_blank"
+            rel="noreferrer noopener"
+            className="glass inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-[12px] text-zinc-300 transition hover:border-violet-400/40 hover:text-white"
+          >
+            <Download size={13} className="text-violet-300" />
+            Télécharger Luna Desktop pour Windows (.exe)
+            <span className="rounded-full bg-violet-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-violet-200">
+              POC lecture seule
+            </span>
+          </a>
         </div>
       </div>
     </section>
@@ -875,6 +891,15 @@ function FeaturesSection() {
               download
             >
               Télécharger le plugin <Download size={14} />
+            </a>
+            <a
+              href={DESKTOP_DOWNLOAD_URL}
+              target="_blank"
+              rel="noreferrer noopener"
+              className="btn-ghost mt-1 -ml-2 !h-8 !text-[12.5px] !text-violet-300"
+              title="Luna Desktop — POC Windows en lecture seule vers le MCP de Roblox Studio"
+            >
+              Luna Desktop (Windows .exe) <Download size={14} />
             </a>
           </article>
 
