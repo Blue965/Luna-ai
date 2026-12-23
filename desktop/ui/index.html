@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark" />
+    <title>Luna Desktop — Pont Roblox Studio MCP</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <div class="brand">
+          <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true">
+            <path
+              d="M44 9C25-3 5 10 5 30s18 32 39 21C29 54 17 43 17 30S29 6 44 9Z"
+              fill="#9867ff"
+            />
+            <path
+              d="M40 18C42 27 45 30 54 32C45 34 42 37 40 46C38 37 35 34 26 32C35 30 38 27 40 18Z"
+              fill="#22d3ee"
+            />
+          </svg>
+          <div>
+            <div class="brand-name">Luna <span>Desktop</span></div>
+            <p class="brand-tagline">Pont local vers Roblox Studio MCP</p>
+          </div>
+        </div>
+        <span class="phase-pill">Étape 1 · POC lecture seule</span>
+      </header>
+
+      <main class="main">
+        <section class="status-card" aria-live="polite">
+          <div class="status-row">
+            <div class="status-left">
+              <span id="status-dot" class="status-dot is-loading" aria-hidden="true"></span>
+              <div class="status-copy">
+                <h1 id="status-title">Connexion à Roblox Studio…</h1>
+                <p id="status-detail">Lancement du pont MCP local et lecture des outils…</p>
+              </div>
+            </div>
+            <button id="refresh-button" class="button button-primary" type="button">
+              <span class="button-spinner" aria-hidden="true"></span>
+              <span id="refresh-label">Tester la connexion</span>
+            </button>
+          </div>
+
+          <dl id="meta-grid" class="meta-grid hidden">
+            <div class="meta-item">
+              <dt>Serveur MCP</dt>
+              <dd id="meta-server">—</dd>
+            </div>
+            <div class="meta-item">
+              <dt>Protocole</dt>
+              <dd id="meta-protocol">—</dd>
+            </div>
+            <div class="meta-item">
+              <dt>Outils</dt>
+              <dd id="meta-tools">—</dd>
+            </div>
+            <div class="meta-item">
+              <dt>Dernière vérification</dt>
+              <dd id="meta-time">—</dd>
+            </div>
+            <div class="meta-item meta-wide">
+              <dt>Lanceur détecté</dt>
+              <dd id="meta-launcher" class="mono">—</dd>
+            </div>
+          </dl>
+        </section>
+
+        <section id="error-card" class="error-card hidden" role="alert">
+          <div class="error-title">
+            <span class="error-icon" aria-hidden="true">!</span>
+            <div>
+              <strong>Impossible de joindre le MCP de Roblox Studio</strong>
+              <p id="error-message"></p>
+            </div>
+          </div>
+          <div class="steps">
+            <h2>À vérifier dans Roblox Studio</h2>
+            <ol>
+              <li>La dernière version de Roblox Studio est ouverte avec un lieu chargé.</li>
+              <li>
+                Ouvre <strong>Assistant</strong>, clique sur <strong>…</strong> puis
+                <strong>Manage MCP Servers</strong>.
+              </li>
+              <li>Active <strong>Enable Studio as MCP server</strong>.</li>
+            </ol>
+            <p class="hint">
+              Le pont MCP est local à ta machine : Luna Desktop ne se connecte jamais à distance à
+              Studio.
+            </p>
+          </div>
+        </section>
+
+        <section class="tools-section">
+          <div class="tools-header">
+            <div class="tools-heading">
+              <h2>Outils exposés par Studio</h2>
+              <p id="tools-summary" class="tools-summary">En attente de la connexion…</p>
+            </div>
+            <div class="tools-controls">
+              <label class="search-box" for="tool-search">
+                <svg class="search-icon" viewBox="0 0 20 20" aria-hidden="true">
+                  <circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="1.8" />
+                  <path d="M12.8 12.8 17 17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+                </svg>
+                <input
+                  id="tool-search"
+                  type="search"
+                  placeholder="Rechercher un outil…"
+                  autocomplete="off"
+                  spellcheck="false"
+                  disabled
+                />
+              </label>
+              <div id="filter-chips" class="filter-chips" role="group" aria-label="Filtrer les outils">
+                <button class="chip is-active" type="button" data-filter="all" disabled>
+                  Tous <span id="count-all" class="chip-count">0</span>
+                </button>
+                <button class="chip" type="button" data-filter="readonly" disabled>
+                  Lecture seule <span id="count-readonly" class="chip-count">0</span>
+                </button>
+                <button class="chip" type="button" data-filter="write" disabled>
+                  Écriture <span id="count-write" class="chip-count">0</span>
+                </button>
+                <button class="chip" type="button" data-filter="destructive" disabled>
+                  Destructifs <span id="count-destructive" class="chip-count">0</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div id="tools-grid" class="tools-grid"></div>
+          <div id="tools-empty" class="empty-state hidden"></div>
+        </section>
+      </main>
+
+      <footer class="footer">
+        <p>
+          Étape 1 : <strong>lecture seule</strong> — le pont appelle uniquement
+          <code>initialize</code> et <code>tools/list</code>. Aucun outil n'est exécuté dans Studio.
+        </p>
+        <p id="footer-version" class="footer-version"></p>
+      </footer>
+    </div>
+
+    <script src="./app.js" defer></script>
+  </body>
+</html>

@@ -1,0 +1,20 @@
+[package]
+name = "luna-desktop"
+version = "0.1.0"
+description = "Luna Desktop — pont local vers le serveur MCP de Roblox Studio"
+authors = ["Luna AI"]
+edition = "2021"
+rust-version = "1.92"
+
+[lib]
+name = "luna_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["process", "io-util", "sync", "time", "macros", "rt-multi-thread"] }

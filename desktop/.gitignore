@@ -1,0 +1,7 @@
+# Build Rust / Tauri
+src-tauri/target/
+src-tauri/gen/
+
+# Dépendances front éventuelles
+node_modules/
+dist/
