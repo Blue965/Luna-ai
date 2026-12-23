@@ -1,6 +1,9 @@
 {
   "identifier": "default",
-  "description": "Permissions de la fenêtre principale de Luna Desktop",
+  "description": "Permissions de la fenêtre principale de Luna Desktop : origine Luna distante autorisée uniquement pour les commandes locales de lecture seule.",
   "windows": ["main"],
+  "remote": {
+    "urls": ["https://luna-studio-ai.vercel.app/*"]
+  },
   "permissions": ["core:default"]
 }

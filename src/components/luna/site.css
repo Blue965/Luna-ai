@@ -3532,3 +3532,444 @@
     max-width: 92px;
   }
 }
+
+/* ------------------------------------------------------------------ */
+/* Luna Desktop — pont MCP Roblox Studio (visible dans Tauri seulement) */
+/* ------------------------------------------------------------------ */
+
+.desktop-bridge {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+  font-family: Geist, "Segoe UI", system-ui, sans-serif;
+  color: #f4f4f5;
+}
+
+.desktop-bridge button {
+  font: inherit;
+  cursor: pointer;
+}
+
+.desktop-bridge button:disabled {
+  cursor: default;
+  opacity: 0.65;
+}
+
+.desktop-bridge-pill {
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+  background: rgba(14, 14, 22, 0.92);
+  box-shadow:
+    0 14px 36px rgba(0, 0, 0, 0.42),
+    inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  backdrop-filter: blur(14px);
+}
+
+.desktop-bridge-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 0 12px;
+  border: 0;
+  background: transparent;
+  color: #e4e4e7;
+  font-size: 12px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+
+.desktop-bridge-toggle:hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.desktop-bridge-dot {
+  width: 8px;
+  height: 8px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: #71717a;
+}
+
+.desktop-bridge-dot.is-loading {
+  background: #fbbf24;
+  box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.14);
+  animation: desktop-bridge-pulse 1.1s ease-in-out infinite;
+}
+
+.desktop-bridge-dot.is-connected {
+  background: #34d399;
+  box-shadow:
+    0 0 0 3px rgba(52, 211, 153, 0.14),
+    0 0 12px rgba(52, 211, 153, 0.55);
+}
+
+.desktop-bridge-dot.is-error {
+  background: #f87171;
+  box-shadow: 0 0 0 3px rgba(248, 113, 113, 0.14);
+}
+
+@keyframes desktop-bridge-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.5;
+  }
+}
+
+.desktop-bridge-badge {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(52, 211, 153, 0.12);
+  color: #6ee7b7;
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.desktop-bridge-chevron {
+  color: #8d8d9f;
+  transition: transform 0.16s ease;
+}
+
+.desktop-bridge[data-open="true"] .desktop-bridge-chevron {
+  transform: rotate(180deg);
+}
+
+.desktop-bridge-refresh {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border: 0;
+  border-left: 1px solid rgba(255, 255, 255, 0.08);
+  background: transparent;
+  color: #a1a1aa;
+}
+
+.desktop-bridge-refresh:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.05);
+  color: #fff;
+}
+
+.desktop-bridge-panel {
+  display: flex;
+  flex-direction: column;
+  width: min(370px, calc(100vw - 24px));
+  max-height: min(580px, calc(100vh - 96px));
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 16px;
+  background:
+    radial-gradient(320px 160px at 0% 0%, rgba(139, 92, 246, 0.16), transparent 70%),
+    rgba(12, 12, 19, 0.97);
+  box-shadow:
+    0 24px 64px rgba(0, 0, 0, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  backdrop-filter: blur(18px);
+}
+
+.desktop-bridge-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 14px 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.desktop-bridge-panel-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.desktop-bridge-logo {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  border: 1px solid rgba(139, 92, 246, 0.28);
+  border-radius: 10px;
+  background: rgba(139, 92, 246, 0.14);
+  color: #c4b5fd;
+}
+
+.desktop-bridge-panel-title strong,
+.desktop-bridge-panel-title small {
+  display: block;
+}
+
+.desktop-bridge-panel-title strong {
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.desktop-bridge-panel-title small {
+  margin-top: 1px;
+  color: #8d8d9f;
+  font-size: 10.5px;
+}
+
+.desktop-bridge-icon-btn {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 8px;
+  background: transparent;
+  color: #a1a1aa;
+}
+
+.desktop-bridge-icon-btn:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff;
+}
+
+.desktop-bridge-meta {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 12px 14px 10px;
+}
+
+.desktop-bridge-meta div {
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.desktop-bridge-meta dt {
+  color: #7d7d92;
+  font-size: 9.5px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.desktop-bridge-meta dd {
+  margin: 2px 0 0;
+  overflow: hidden;
+  color: #e4e4e7;
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.desktop-bridge-launcher {
+  margin: 0 14px 10px;
+  padding: 7px 9px;
+  overflow: hidden;
+  border: 1px dashed rgba(255, 255, 255, 0.1);
+  border-radius: 8px;
+  color: #8d8d9f;
+  font-family: "Geist Mono", ui-monospace, monospace;
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.desktop-bridge-tools-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 14px 6px;
+  color: #a1a1aa;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.desktop-bridge-tools-head span:last-child {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #d4d4d8;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.desktop-bridge-tools {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+  padding: 0 14px 8px;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.desktop-bridge-tools li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.055);
+}
+
+.desktop-bridge-tools li:last-child {
+  border-bottom: 0;
+}
+
+.desktop-bridge-tools li > div {
+  min-width: 0;
+}
+
+.desktop-bridge-tools strong,
+.desktop-bridge-tools code {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.desktop-bridge-tools strong {
+  color: #e4e4e7;
+  font-size: 11.5px;
+  font-weight: 550;
+}
+
+.desktop-bridge-tools code {
+  margin-top: 1px;
+  color: #8d8d9f;
+  font-family: "Geist Mono", ui-monospace, monospace;
+  font-size: 9.5px;
+}
+
+.desktop-bridge-tools li > span {
+  flex-shrink: 0;
+  padding: 2px 6px;
+  border-radius: 999px;
+  font-size: 9px;
+  font-weight: 650;
+}
+
+.desktop-bridge-tools .is-readonly {
+  background: rgba(52, 211, 153, 0.11);
+  color: #6ee7b7;
+}
+
+.desktop-bridge-tools .is-write {
+  background: rgba(251, 191, 36, 0.11);
+  color: #fcd34d;
+}
+
+.desktop-bridge-tools .is-destructive {
+  background: rgba(248, 113, 113, 0.12);
+  color: #fca5a5;
+}
+
+.desktop-bridge-foot {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin: 0;
+  padding: 9px 14px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  color: #8d8d9f;
+  font-size: 10.5px;
+  line-height: 1.45;
+}
+
+.desktop-bridge-foot svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+  color: #6ee7b7;
+}
+
+.desktop-bridge-error {
+  padding: 13px 14px 4px;
+  color: #a1a1aa;
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.desktop-bridge-error-title {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  color: #fca5a5;
+}
+
+.desktop-bridge-error-title svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.desktop-bridge-error p {
+  margin: 7px 0 0;
+  overflow-wrap: anywhere;
+}
+
+.desktop-bridge-error ol {
+  margin: 10px 0 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+}
+
+.desktop-bridge-error strong {
+  color: #e4e4e7;
+  font-weight: 600;
+}
+
+.desktop-bridge-loading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 16px 14px;
+  color: #a1a1aa;
+  font-size: 11.5px;
+}
+
+.desktop-bridge-actions {
+  padding: 10px 14px 13px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.desktop-bridge-retry {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  width: 100%;
+  min-height: 34px;
+  border: 1px solid rgba(139, 92, 246, 0.35);
+  border-radius: 9px;
+  background: rgba(139, 92, 246, 0.14);
+  color: #ddd6fe;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.desktop-bridge-retry:hover:not(:disabled) {
+  background: rgba(139, 92, 246, 0.24);
+}
+
+@media (max-width: 540px) {
+  .desktop-bridge {
+    right: 10px;
+    bottom: 10px;
+  }
+
+  .desktop-bridge-summary {
+    max-width: 145px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}

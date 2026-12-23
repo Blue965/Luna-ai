@@ -1,0 +1,72 @@
+/** Pont client entre le site Luna (chargé dans Tauri) et le backend Rust local. */
+
+export interface DesktopToolParameter {
+  name: string;
+  required: boolean;
+}
+
+export interface DesktopToolInfo {
+  name: string;
+  title: string | null;
+  description: string | null;
+  readOnly: boolean;
+  destructive: boolean;
+  parameters: DesktopToolParameter[];
+}
+
+export interface StudioSnapshot {
+  connected: boolean;
+  readOnly: boolean;
+  serverName: string;
+  serverVersion: string | null;
+  protocolVersion: string;
+  launcherPath: string;
+  tools: DesktopToolInfo[];
+}
+
+type DesktopInvoke = <T>(
+  command: string,
+  args?: Record<string, unknown>,
+) => Promise<T>;
+
+interface TauriWindow {
+  __TAURI__?: { core?: { invoke?: DesktopInvoke } };
+  __TAURI_INTERNALS__?: { invoke?: DesktopInvoke };
+}
+
+function getTauriWindow(): TauriWindow | null {
+  if (typeof window === "undefined") return null;
+  return window as unknown as TauriWindow;
+}
+
+export function getDesktopInvoke(): DesktopInvoke | null {
+  const tauri = getTauriWindow();
+  if (!tauri) return null;
+  const invoke =
+    tauri.__TAURI__?.core?.invoke ?? tauri.__TAURI_INTERNALS__?.invoke;
+  return typeof invoke === "function" ? invoke : null;
+}
+
+/** Vrai uniquement quand l'interface tourne dans Luna Desktop (Tauri). */
+export function isLunaDesktop(): boolean {
+  return getDesktopInvoke() !== null;
+}
+
+/** Interroge le pont MCP local de Roblox Studio (lecture seule). */
+export async function probeStudio(): Promise<StudioSnapshot> {
+  const invoke = getDesktopInvoke();
+  if (!invoke) {
+    throw new Error("L'API Luna Desktop est indisponible dans ce navigateur.");
+  }
+  return invoke<StudioSnapshot>("studio_probe");
+}
+
+export function normalizeDesktopError(error: unknown): string {
+  if (typeof error === "string") return error;
+  if (error instanceof Error) return error.message;
+  try {
+    return JSON.stringify(error);
+  } catch {
+    return String(error);
+  }
+}

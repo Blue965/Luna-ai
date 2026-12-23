@@ -5,6 +5,7 @@ import { Loader2 } from "lucide-react";
 import { LandingPage } from "@/components/luna/landing/landing-page";
 import { AppShell } from "@/components/luna/app-shell";
 import { AuthDialog } from "@/components/luna/auth-dialog";
+import { DesktopStudioWidget } from "@/components/luna/desktop-studio-widget";
 import { useLunaStore } from "@/hooks/use-luna-store";
 import { apiFetch } from "@/lib/api-client";
 import type { AppPublicConfig, UserProfile } from "@/lib/types";
@@ -99,6 +100,7 @@ function Home() {
     <>
       {isAppView ? <AppShell /> : <LandingPage />}
       <AuthDialog />
+      <DesktopStudioWidget />
     </>
   );
 }
