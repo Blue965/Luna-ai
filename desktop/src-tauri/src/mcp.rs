@@ -11,13 +11,14 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::{Arc, Mutex as StdMutex};
+use std::sync::{Arc, Mutex as StdMutex, OnceLock};
 use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::{json, Value};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
+use tokio::sync::Mutex as AsyncMutex;
 use tokio::time::Instant;
 
 const CLIENT_NAME: &str = "luna-desktop";
@@ -56,6 +57,27 @@ pub struct StudioSnapshot {
     pub protocol_version: String,
     pub launcher_path: String,
     pub tools: Vec<ToolInfo>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StudioToolResult {
+    pub text: String,
+    pub is_error: bool,
+    pub structured: Option<Value>,
+}
+
+struct PersistentSession {
+    client: StudioMcpClient,
+    server: ServerInfo,
+    launcher_path: String,
+    tools: Vec<ToolInfo>,
+}
+
+static SESSION: OnceLock<AsyncMutex<Option<PersistentSession>>> = OnceLock::new();
+
+fn session_lock() -> &'static AsyncMutex<Option<PersistentSession>> {
+    SESSION.get_or_init(|| AsyncMutex::new(None))
 }
 
 struct ServerInfo {
@@ -380,32 +402,150 @@ impl StudioMcpClient {
         });
         Ok(tools)
     }
+
+    async fn call_tool(
+        &mut self,
+        name: &str,
+        arguments: Value,
+        timeout: Duration,
+    ) -> Result<StudioToolResult, String> {
+        let result = self
+            .request(
+                "tools/call",
+                Some(json!({ "name": name, "arguments": arguments })),
+                timeout,
+            )
+            .await?;
+        Ok(parse_tool_result(&result))
+    }
 }
 
-/// Lance une session MCP courte, récupère les outils, puis referme le pont.
-/// Aucun outil n'est exécuté : seuls `initialize` et `tools/list` sont appelés.
-pub async fn probe_studio() -> Result<StudioSnapshot, String> {
+fn parse_tool_result(result: &Value) -> StudioToolResult {
+    let mut parts = Vec::new();
+    if let Some(content) = result.get("content").and_then(Value::as_array) {
+        for item in content {
+            if item.get("type").and_then(Value::as_str) == Some("text") {
+                if let Some(text) = item.get("text").and_then(Value::as_str) {
+                    parts.push(text.to_string());
+                }
+            }
+        }
+    }
+    let mut text = parts.join("\n");
+    if text.is_empty() {
+        if let Some(raw) = result.as_str() {
+            text = raw.to_string();
+        }
+    }
+    StudioToolResult {
+        text,
+        is_error: result
+            .get("isError")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        structured: result
+            .get("structuredContent")
+            .cloned()
+            .filter(|value| !value.is_null()),
+    }
+}
+
+async fn spawn_session() -> Result<PersistentSession, String> {
     let launcher = resolve_studio_mcp()?;
     let launcher_path = launcher.to_string_lossy().into_owned();
     let mut client = StudioMcpClient::spawn(&launcher).await?;
+    let server = match client.initialize().await {
+        Ok(server) => server,
+        Err(error) => {
+            client.shutdown().await;
+            return Err(error);
+        }
+    };
+    let tools = match client.list_tools().await {
+        Ok(tools) => tools,
+        Err(error) => {
+            client.shutdown().await;
+            return Err(error);
+        }
+    };
+    Ok(PersistentSession {
+        client,
+        server,
+        launcher_path,
+        tools,
+    })
+}
 
-    let result = async {
-        let server = client.initialize().await?;
-        let tools = client.list_tools().await?;
-        Ok::<StudioSnapshot, String>(StudioSnapshot {
-            connected: true,
-            read_only: true,
-            server_name: server.name,
-            server_version: server.version,
-            protocol_version: server.protocol_version,
-            launcher_path: launcher_path.clone(),
-            tools,
-        })
+fn snapshot_of(session: &PersistentSession) -> StudioSnapshot {
+    StudioSnapshot {
+        connected: true,
+        read_only: true,
+        server_name: session.server.name.clone(),
+        server_version: session.server.version.clone(),
+        protocol_version: session.server.protocol_version.clone(),
+        launcher_path: session.launcher_path.clone(),
+        tools: session.tools.clone(),
     }
-    .await;
+}
 
+async fn close_session(session: PersistentSession) {
+    let PersistentSession { client, .. } = session;
     client.shutdown().await;
-    result
+}
+
+/// Lance une session MCP, vérifie la liste des outils, puis la garde pour les
+/// appels suivants. Aucun outil n'est exécuté par cette sonde.
+pub async fn probe_studio() -> Result<StudioSnapshot, String> {
+    let mutex = session_lock();
+    let mut guard = mutex.lock().await;
+
+    if let Some(session) = guard.as_mut() {
+        match session.client.list_tools().await {
+            Ok(tools) => session.tools = tools,
+            Err(_) => {
+                if let Some(stale) = guard.take() {
+                    close_session(stale).await;
+                }
+            }
+        }
+    }
+    if guard.is_none() {
+        *guard = Some(spawn_session().await?);
+    }
+    let session = guard
+        .as_ref()
+        .ok_or_else(|| "Pont MCP Studio indisponible.".to_string())?;
+    Ok(snapshot_of(session))
+}
+
+/// Exécute un outil MCP nommé sur la session persistante déjà initialisée.
+/// En cas d'échec du transport, la session est refermée et l'erreur remonte
+/// sans rejouer automatiquement l'outil (aucun doublon d'effet de bord).
+pub async fn call_tool(
+    name: &str,
+    arguments: Value,
+    timeout: Duration,
+) -> Result<StudioToolResult, String> {
+    let mutex = session_lock();
+    let mut guard = mutex.lock().await;
+    if guard.is_none() {
+        *guard = Some(spawn_session().await?);
+    }
+    let attempt = {
+        let session = guard
+            .as_mut()
+            .ok_or_else(|| "Pont MCP Studio indisponible.".to_string())?;
+        session.client.call_tool(name, arguments, timeout).await
+    };
+    match attempt {
+        Ok(result) => Ok(result),
+        Err(error) => {
+            if let Some(session) = guard.take() {
+                close_session(session).await;
+            }
+            Err(error)
+        }
+    }
 }
 
 /// Résout le lanceur officiel du serveur MCP de Roblox Studio.

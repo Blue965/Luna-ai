@@ -61,6 +61,29 @@ export async function probeStudio(): Promise<StudioSnapshot> {
   return invoke<StudioSnapshot>("studio_probe");
 }
 
+export interface DesktopStudioToolResult {
+  text: string;
+  isError: boolean;
+  structured?: unknown;
+}
+
+/** Exécute un outil MCP local de Roblox Studio via le pont desktop. */
+export async function callStudioTool(
+  name: string,
+  args: Record<string, unknown> = {},
+  timeoutMs?: number,
+): Promise<DesktopStudioToolResult> {
+  const invoke = getDesktopInvoke();
+  if (!invoke) {
+    throw new Error("L'API Luna Desktop est indisponible dans ce navigateur.");
+  }
+  return invoke<DesktopStudioToolResult>("studio_call_tool", {
+    name,
+    arguments: args,
+    timeoutMs: timeoutMs ?? null,
+  });
+}
+
 export function normalizeDesktopError(error: unknown): string {
   if (typeof error === "string") return error;
   if (error instanceof Error) return error.message;

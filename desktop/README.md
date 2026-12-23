@@ -1,4 +1,4 @@
-# Luna Desktop (v0.2.0 — chat Luna + pont MCP Roblox Studio)
+# Luna Desktop (v0.3.0 — chat Luna + pont MCP Studio complet)
 
 Application Windows **Rust + Tauri 2** qui ouvre le vrai site Luna dans une
 fenêtre native et le relie au serveur **MCP local de Roblox Studio**.
@@ -9,20 +9,28 @@ fenêtre native et le relie au serveur **MCP local de Roblox Studio**.
   (`https://luna-studio-ai.vercel.app`) : chat, agent, plans, modèles,
   historique et compte Luna existant ;
 - un widget **Luna Desktop** en bas à droite lance le pont `StudioMCP` local de
-  Roblox Studio, fait le handshake MCP (`initialize`), lit les outils avec
-  `tools/list` et affiche l'état de connexion + les 50 outils ;
-- le pont est toujours **en lecture seule** : aucun `tools/call` n'est envoyé,
-  aucun outil n'est exécuté dans Studio ;
+  Roblox Studio et le connecte à la session Luna de l'utilisateur ;
+- le pont desktop joue le rôle d'un transport plugin : il envoie le heartbeat
+  (`/api/public/poll`), reçoit les commandes du chat Luna, les exécute dans
+  Studio via les outils MCP locaux (`search_game_tree`, `script_read`,
+  `multi_edit`, `execute_luau`, `start_stop_play`, etc.) et renvoie les
+  résultats + la console (`/api/public/result`, logs) ;
+- les commandes Studio du chat restent protégées par les plans acceptés côté
+  serveur ; `execute_luau` affiche toujours le **code exact** dans le widget
+  avec **Autoriser et exécuter / Refuser**, et enregistre un reçu persistant
+  anti-rejeu avant toute exécution ;
+- si l'ancien plugin Lua `LunaStudio.lua` sonde le même code de jumelage,
+  Luna Desktop a priorité et le serveur refuse le plugin pour éviter toute
+  double exécution ;
 - aucune clé API ni secret n'est embarqué dans l'application ; l'IA et les
   modèles restent côté serveur Luna ;
 - l'origine distante autorisée par l'ACL Tauri est uniquement
-  `https://luna-studio-ai.vercel.app/*`, pour deux commandes locales en lecture
-  seule (`app_info` et `studio_probe`).
+  `https://luna-studio-ai.vercel.app/*`, avec les commandes locales
+  `app_info`, `studio_probe` et `studio_call_tool`.
 
 La connexion au compte se fait via la fenêtre Clerk intégrée (Google, Discord
 ou e-mail/mot de passe), comme sur le site. La session est ensuite conservée par
-WebView2. L'échange de jeton avec le navigateur système pour éviter toute
-connexion au premier lancement viendra dans une étape suivante.
+WebView2.
 
 ## Prérequis
 
@@ -38,7 +46,7 @@ Windows (macOS est prévu dans le code de résolution du lanceur).
 
 Version compilée Windows (GitHub Releases) :
 
-<https://github.com/Blue965/Luna-ai/releases/download/desktop-v0.2.0/Luna-Desktop-0.2.0-windows-x64.exe>
+<https://github.com/Blue965/Luna-ai/releases/download/desktop-v0.3.0/Luna-Desktop-0.3.0-windows-x64.exe>
 
 Depuis la racine du dépôt :
 
@@ -83,36 +91,18 @@ console `cmd.exe`) :
 ```text
 desktop/
 ├── ui/                     # écran HTML local de secours (Tauri frontendDist)
-└── src-tauri/
-    ├── Cargo.toml
-    ├── build.rs            # manifeste ACL des commandes app_info / studio_probe
-    ├── tauri.conf.json     # fenêtre Tauri pointant vers l'app Luna
-    ├── capabilities/default.json # origine Luna distante + permissions
-    ├── examples/probe.rs   # test CLI du pont MCP
-    └── src/
-        ├── main.rs
-        ├── lib.rs          # commandes Tauri studio_probe / app_info
-        └── mcp.rs          # client MCP stdio (JSON-RPC 2.0)
+├── src-tauri/
+│   ├── Cargo.toml
+│   ├── build.rs            # manifeste ACL app_info / studio_probe / studio_call_tool
+│   ├── tauri.conf.json     # fenêtre Tauri pointant vers l'app Luna
+│   ├── capabilities/default.json # origine Luna distante + permissions
+│   ├── examples/probe.rs   # test CLI du pont MCP
+│   └── src/
+│       ├── main.rs
+│       ├── lib.rs          # commandes Tauri studio_probe / studio_call_tool / app_info
+│       └── mcp.rs          # client MCP stdio persistant (JSON-RPC 2.0)
 
 src/lib/desktop-bridge.ts               # détection Tauri + invoke côté site
+src/lib/desktop-studio-bridge.ts        # pont polling/commandes/confirmation Luau
 src/components/luna/desktop-studio-widget.tsx # widget Studio MCP (Tauri only)
 ```
-
-## Sécurité
-
-- transport **stdio local** uniquement : aucun port réseau n'est ouvert par le
-  pont MCP ;
-- l'ACL Tauri n'autorise que `app_info` et `studio_probe` pour l'origine Luna,
-  et ces commandes sont en lecture seule ;
-- seule la liste des outils est lue ; aucune action n'est envoyée à Studio ;
-- les métadonnées des outils sont affichées via React (pas de HTML injecté) ;
-- aucun secret, aucune clé API et aucun jeton n'est écrit dans le dépôt.
-
-## Suite prévue
-
-1. session MCP persistante + premier `tools/call` pour exécuter les plans Luna
-   acceptés dans Studio (avec confirmation locale pour les actions sensibles) ;
-2. authentification automatique via le navigateur système + jeton appareil dans
-   le gestionnaire d'identifiants Windows (même compte Luna, pas de compte
-   séparé) ;
-3. conservation de l'ancien plugin pour les utilisateurs du site uniquement.

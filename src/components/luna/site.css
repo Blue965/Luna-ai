@@ -3636,6 +3636,145 @@
   font-variant-numeric: tabular-nums;
 }
 
+.desktop-bridge-badge.is-review {
+  background: rgba(251, 191, 36, 0.16);
+  color: #fcd34d;
+}
+
+.desktop-bridge-sync {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin: 0 14px 10px;
+  padding: 9px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.desktop-bridge-sync .desktop-bridge-dot {
+  margin-top: 4px;
+}
+
+.desktop-bridge-sync strong,
+.desktop-bridge-sync small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.desktop-bridge-sync strong {
+  color: #e4e4e7;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.desktop-bridge-sync small {
+  margin-top: 2px;
+  color: #8d8d9f;
+  font-size: 10.5px;
+  line-height: 1.4;
+}
+
+.desktop-bridge-review {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  margin: 12px 14px 2px;
+  padding: 11px;
+  border: 1px solid rgba(251, 191, 36, 0.32);
+  border-radius: 12px;
+  background: rgba(251, 191, 36, 0.07);
+}
+
+.desktop-bridge-review-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: #fcd34d;
+}
+
+.desktop-bridge-review-head svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.desktop-bridge-review-head strong,
+.desktop-bridge-review-head small {
+  display: block;
+}
+
+.desktop-bridge-review-head strong {
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.desktop-bridge-review-head small {
+  margin-top: 2px;
+  color: #d4d4d8;
+  font-size: 10.5px;
+}
+
+.desktop-bridge-review-code {
+  max-height: 190px;
+  margin: 0;
+  padding: 9px 10px;
+  overflow: auto;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 8px;
+  background: rgba(9, 9, 14, 0.86);
+  color: #e4e4e7;
+  font-family: "Geist Mono", ui-monospace, monospace;
+  font-size: 10.5px;
+  line-height: 1.45;
+  white-space: pre;
+}
+
+.desktop-bridge-review-note {
+  margin: 0;
+  color: #a1a1aa;
+  font-size: 10.5px;
+  line-height: 1.45;
+}
+
+.desktop-bridge-review-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.desktop-bridge-review-refuse,
+.desktop-bridge-review-approve {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 11px;
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.desktop-bridge-review-refuse {
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: transparent;
+  color: #d4d4d8;
+}
+
+.desktop-bridge-review-refuse:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.desktop-bridge-review-approve {
+  flex: 1;
+  border: 1px solid rgba(52, 211, 153, 0.4);
+  background: rgba(52, 211, 153, 0.16);
+  color: #a7f3d0;
+}
+
+.desktop-bridge-review-approve:hover {
+  background: rgba(52, 211, 153, 0.26);
+}
+
 .desktop-bridge-chevron {
   color: #8d8d9f;
   transition: transform 0.16s ease;

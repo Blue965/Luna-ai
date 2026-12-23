@@ -667,6 +667,17 @@ export async function studioPoll(request: Request): Promise<Response> {
   const input = parsed.data;
   const connection = await getConnectionByPairingCode(input.pairingCode);
   if (!connection) return Response.json({ ok: false, error: "Code de jumelage invalide ou désactivé. Régénère-le sur le site." }, { status: 404 });
+  // Un seul transport pilote un code de jumelage : Luna Desktop a priorité.
+  // L'ancien plugin Lua est refusé tant que le pont desktop est vivant, pour
+  // ne jamais exécuter deux fois la même commande en file d'attente.
+  const desktopPoll = (input.studioVersion ?? "").includes("LunaDesktop");
+  const desktopStored = (connection.studioVersion ?? "").includes("LunaDesktop");
+  if (!desktopPoll && desktopStored && isAlive(connection)) {
+    return Response.json({
+      ok: false,
+      error: "Luna Desktop pilote déjà ce code de jumelage. Désactive le plugin LunaStudio.lua dans Studio pour éviter deux contrôleurs.",
+    }, { status: 409 });
+  }
   await heartbeat(connection.id, { placeName: input.placeName ?? null, placeId: typeof input.placeId === "number" ? input.placeId : null, studioVersion: input.studioVersion ?? null });
   if (input.logs?.length) await pushLogs(connection.id, input.logs);
   if (Math.random() < 0.05) await pruneOldLogs();

@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Luna Desktop",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "identifier": "ai.luna.desktop",
   "build": {
     "frontendDist": "../ui"
@@ -11,7 +11,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Luna Desktop — Luna AI × Roblox Studio",
+        "title": "Luna Desktop â€” Luna AI Ã— Roblox Studio",
         "url": "https://luna-studio-ai.vercel.app",
         "width": 1440,
         "height": 900,
@@ -35,3 +35,4 @@
     ]
   }
 }
+

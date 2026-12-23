@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  Check,
   ChevronDown,
   CircleAlert,
   Loader2,
   MonitorPlay,
   RefreshCw,
+  ShieldAlert,
   ShieldCheck,
   X,
 } from "lucide-react";
@@ -14,15 +16,38 @@ import {
   probeStudio,
   type StudioSnapshot,
 } from "@/lib/desktop-bridge";
+import {
+  getDesktopStudioBridge,
+  type DesktopBridgeState,
+} from "@/lib/desktop-studio-bridge";
 
 type BridgeState = "idle" | "loading" | "connected" | "error";
 
-export function DesktopStudioWidget() {
+export interface DesktopStudioWidgetProps {
+  signedIn?: boolean;
+}
+
+const PHASE_LABEL: Record<DesktopBridgeState["phase"], string> = {
+  inactive: "Pont inactif",
+  starting: "Démarrage du pont…",
+  connecting: "Synchronisation avec Studio…",
+  online: "Luna pilote Studio via le pont desktop",
+  error: "Pont interrompu",
+  unauthorized: "Connexion Luna requise",
+};
+
+export function DesktopStudioWidget({
+  signedIn = false,
+}: DesktopStudioWidgetProps) {
   const [desktop, setDesktop] = useState(false);
   const [open, setOpen] = useState(false);
   const [status, setStatus] = useState<BridgeState>("idle");
   const [snapshot, setSnapshot] = useState<StudioSnapshot | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [bridgeState, setBridgeState] = useState<DesktopBridgeState>(() =>
+    getDesktopStudioBridge().getState(),
+  );
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const requestId = useRef(0);
   const mounted = useRef(true);
 
@@ -33,6 +58,31 @@ export function DesktopStudioWidget() {
       mounted.current = false;
     };
   }, []);
+
+  useEffect(() => {
+    const bridge = getDesktopStudioBridge();
+    const unsubscribe = bridge.subscribe((next) => setBridgeState(next));
+    if (isLunaDesktop() && signedIn) bridge.start();
+    else bridge.stop();
+    return () => {
+      unsubscribe();
+      bridge.stop();
+    };
+  }, [signedIn]);
+
+  const review = bridgeState.review;
+  const reviewId = review?.commandId ?? null;
+
+  useEffect(() => {
+    if (reviewId) setOpen(true);
+  }, [reviewId]);
+
+  useEffect(() => {
+    if (!reviewId) return;
+    setNowMs(Date.now());
+    const timer = window.setInterval(() => setNowMs(Date.now()), 500);
+    return () => window.clearInterval(timer);
+  }, [reviewId]);
 
   const check = useCallback(async () => {
     if (!isLunaDesktop()) return;
@@ -62,22 +112,44 @@ export function DesktopStudioWidget() {
 
   if (!desktop) return null;
 
+  const bridge = getDesktopStudioBridge();
   const loading = status === "loading";
   const connected = status === "connected" && snapshot !== null;
-  const dotClass = loading
+  const bridgeOnline = bridgeState.phase === "online";
+  const bridgeError =
+    bridgeState.error && bridgeState.phase !== "online" ? bridgeState.error : null;
+  const dotClass = review
     ? "is-loading"
-    : connected
-      ? "is-connected"
-      : status === "error"
+    : error
+      ? "is-error"
+      : bridgeError
         ? "is-error"
-        : "";
-  const summary = loading
-    ? "Connexion à Studio…"
-    : connected
-      ? "Studio connecté via MCP"
-      : status === "error"
-        ? "Studio non joignable"
-        : "Luna Desktop";
+        : loading || (signedIn && !bridgeOnline)
+          ? "is-loading"
+          : connected
+            ? "is-connected"
+            : status === "error"
+              ? "is-error"
+              : "";
+  const summary = review
+    ? "Confirmation Studio requise"
+    : bridgeOnline && connected
+      ? "Studio connecté · pont actif"
+      : loading
+        ? "Connexion à Studio…"
+        : connected
+          ? "Studio connecté via MCP"
+          : status === "error"
+            ? "Studio non joignable"
+            : "Luna Desktop";
+
+  const bridgeDetail = bridgeOnline
+    ? `${bridgeState.placeName ?? "Lieu ouvert"}${bridgeState.pairingCode ? ` · code ${bridgeState.pairingCode}` : ""} · ${bridgeState.executedCount} commande${bridgeState.executedCount === 1 ? "" : "s"}`
+    : PHASE_LABEL[bridgeState.phase];
+
+  const remainingSec = review
+    ? Math.max(0, Math.ceil((review.deadline - nowMs) / 1000))
+    : 0;
 
   return (
     <div className="desktop-bridge" data-open={open ? "true" : "false"}>
@@ -93,7 +165,7 @@ export function DesktopStudioWidget() {
               </span>
               <div>
                 <strong>Luna Desktop</strong>
-                <small>Pont MCP local · lecture seule</small>
+                <small>Pont MCP local · plan + confirmation locale</small>
               </div>
             </div>
             <button
@@ -105,6 +177,44 @@ export function DesktopStudioWidget() {
               <X size={14} />
             </button>
           </div>
+
+          {review ? (
+            <div className="desktop-bridge-review" role="alertdialog" aria-label="Confirmation d'exécution Luau">
+              <div className="desktop-bridge-review-head">
+                <ShieldAlert size={16} />
+                <div>
+                  <strong>Exécution Luau — confirmation locale</strong>
+                  <small>
+                    {review.description} · expire dans {remainingSec} s
+                  </small>
+                </div>
+              </div>
+              <pre className="desktop-bridge-review-code scrollbar-thin">
+                <code>{review.code}</code>
+              </pre>
+              <p className="desktop-bridge-review-note">
+                Relis le code exact avant d'autoriser. Rien ne s'exécute sans
+                ton accord ; chaque commande n'est tentée qu'une seule fois.
+              </p>
+              <div className="desktop-bridge-review-actions">
+                <button
+                  type="button"
+                  className="desktop-bridge-review-refuse"
+                  onClick={() => bridge.refuseReview(review.commandId)}
+                >
+                  Refuser
+                </button>
+                <button
+                  type="button"
+                  className="desktop-bridge-review-approve"
+                  onClick={() => bridge.approveReview(review.commandId)}
+                >
+                  <Check size={14} />
+                  Autoriser et exécuter
+                </button>
+              </div>
+            </div>
+          ) : null}
 
           {connected && snapshot ? (
             <>
@@ -125,8 +235,12 @@ export function DesktopStudioWidget() {
                   <dd>{snapshot.tools.length} disponibles</dd>
                 </div>
                 <div>
-                  <dt>Sécurité</dt>
-                  <dd>Lecture seule</dd>
+                  <dt>Pont Luna</dt>
+                  <dd>
+                    {bridgeOnline
+                      ? `En ligne · ${bridgeState.logsSent} logs`
+                      : PHASE_LABEL[bridgeState.phase]}
+                  </dd>
                 </div>
               </dl>
 
@@ -136,6 +250,19 @@ export function DesktopStudioWidget() {
               >
                 {snapshot.launcherPath}
               </p>
+
+              <div className="desktop-bridge-sync" data-phase={bridgeState.phase}>
+                <span
+                  className={`desktop-bridge-dot ${
+                    bridgeOnline ? "is-connected" : bridgeState.error ? "is-error" : "is-loading"
+                  }`}
+                  aria-hidden="true"
+                />
+                <div>
+                  <strong>{PHASE_LABEL[bridgeState.phase]}</strong>
+                  <small>{bridgeDetail}</small>
+                </div>
+              </div>
 
               <div className="desktop-bridge-tools-head">
                 <span>Outils exposés par Studio</span>
@@ -168,10 +295,20 @@ export function DesktopStudioWidget() {
               </ul>
               <p className="desktop-bridge-foot">
                 <ShieldCheck size={13} />
-                Aucun outil n'est exécuté : le pont vérifie seulement la
-                connexion et la liste des outils.
+                Les mutations Studio passent par un plan accepté ; le Luau libre
+                exige toujours ta confirmation locale ici.
               </p>
             </>
+          ) : null}
+
+          {bridgeError ? (
+            <div className="desktop-bridge-error" role="alert">
+              <div className="desktop-bridge-error-title">
+                <CircleAlert size={15} />
+                <strong>Pont Luna Desktop</strong>
+              </div>
+              <p>{bridgeError}</p>
+            </div>
           ) : null}
 
           {status === "error" && error ? (
@@ -236,7 +373,9 @@ export function DesktopStudioWidget() {
             aria-hidden="true"
           />
           <span className="desktop-bridge-summary">{summary}</span>
-          {snapshot ? (
+          {review ? (
+            <span className="desktop-bridge-badge is-review">À confirmer</span>
+          ) : snapshot ? (
             <span className="desktop-bridge-badge">
               {snapshot.tools.length} outils
             </span>

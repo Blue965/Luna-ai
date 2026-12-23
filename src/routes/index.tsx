@@ -100,7 +100,7 @@ function Home() {
     <>
       {isAppView ? <AppShell /> : <LandingPage />}
       <AuthDialog />
-      <DesktopStudioWidget />
+      <DesktopStudioWidget signedIn={isLoaded && Boolean(isSignedIn)} />
     </>
   );
 }
