@@ -8,7 +8,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   denied:
     "Tu as annulé la connexion Roblox. Aucun compte Luna n'a été créé et rien n'a été modifié.",
   not_configured:
-    "La connexion avec Roblox n'est pas encore configurée sur ce serveur. Réessaie un peu plus tard.",
+    "La connexion Roblox n'est pas encore configurée sur le serveur. Ajoute ROBLOX_OAUTH_CLIENT_ID et ROBLOX_OAUTH_CLIENT_SECRET dans les variables d'environnement, puis relance le déploiement.",
   invalid_callback:
     "La réponse de Roblox est incomplète. Relance la connexion pour réessayer.",
   invalid_state:

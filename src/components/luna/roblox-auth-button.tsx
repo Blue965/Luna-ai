@@ -41,7 +41,8 @@ export function useRobloxOAuthConfigured(): boolean | null {
 
 /**
  * Bouton officiel « Continuer avec Roblox » (OAuth Authorization Code + PKCE).
- * Masqué tant que les identifiants OAuth ne sont pas configurés côté serveur.
+ * Toujours visible ; si les identifiants OAuth manquent côté serveur, un
+ * message discret l'indique et le clic mène à la page d'explication.
  */
 export function RobloxAuthButton({
   className,
@@ -53,7 +54,6 @@ export function RobloxAuthButton({
   label?: string;
 }) {
   const configured = useRobloxOAuthConfigured();
-  if (configured !== true) return null;
 
   return (
     <div className={cn("w-full", className)}>
@@ -64,6 +64,13 @@ export function RobloxAuthButton({
         <Gamepad2 className="h-4 w-4" aria-hidden="true" />
         {label}
       </a>
+      {configured === false ? (
+        <p className="mt-2 text-center text-[11.5px] leading-relaxed text-amber-400/90">
+          Connexion Roblox à configurer côté serveur : ajoute{" "}
+          <code className="font-mono text-[11px] text-amber-300">ROBLOX_OAUTH_CLIENT_ID</code> et{" "}
+          <code className="font-mono text-[11px] text-amber-300">ROBLOX_OAUTH_CLIENT_SECRET</code>.
+        </p>
+      ) : null}
       {divider ? (
         <div className="flex items-center gap-3 py-4 text-[11px] font-medium uppercase tracking-wider text-zinc-500">
           <span className="h-px flex-1 bg-zinc-800" aria-hidden="true" />
