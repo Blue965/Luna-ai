@@ -200,7 +200,7 @@ const FOOTER_COLUMNS: Array<{
       { label: "Agent Luna", href: "#demo" },
       { label: "Atelier Luau", href: "#fonctionnalites" },
       { label: "Clinique du code", href: "#fonctionnalites" },
-      { label: "Gameplay & économie", href: "#fonctionnalites" },
+      { label: "Apprentissage Luna", href: "#fonctionnalites" },
       { label: "Export .rbxlx", href: "#fonctionnalites" },
     ],
   },

@@ -13,7 +13,6 @@ const VALID_HASH_VIEWS: ViewId[] = [
   "creations",
   "atelier",
   "clinique",
-  "economie",
   "historique",
   "parametres",
 ];
@@ -49,9 +48,6 @@ interface LunaStore {
   setAuthChecked: (checked: boolean) => void;
   authDialogOpen: boolean;
   setAuthDialogOpen: (open: boolean) => void;
-  /** Ouvre un assistant après génération (pour l'historique "continuer"). */
-  gameplayConversationId: string | null;
-  setGameplayConversationId: (id: string | null) => void;
   /** Phrase préremplie dans l’Agent Luna, consommée à l’ouverture. */
   missionId: string | null;
   missionSeed: string | null;
@@ -87,8 +83,6 @@ export const useLunaStore = create<LunaStore>((set, get) => ({
   setAuthChecked: (authChecked) => set({ authChecked }),
   authDialogOpen: false,
   setAuthDialogOpen: (authDialogOpen) => set({ authDialogOpen }),
-  gameplayConversationId: null,
-  setGameplayConversationId: (gameplayConversationId) => set({ gameplayConversationId }),
   missionId: null,
   missionSeed: null,
   setMissionSeed: (missionSeed) => set({ missionSeed }),

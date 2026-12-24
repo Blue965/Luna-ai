@@ -2,7 +2,6 @@ import { useClerk } from "@clerk/tanstack-react-start";
 import { useEffect, useState } from "react";
 import {
   Bot,
-  Gamepad2,
   Hammer,
   History,
   LayoutDashboard,
@@ -27,7 +26,6 @@ import { MissionView } from "@/components/luna/views/mission-view";
 import { CreationsView } from "@/components/luna/views/creations-view";
 import { AtelierView } from "@/components/luna/views/atelier-view";
 import { CliniqueView } from "@/components/luna/views/clinique-view";
-import { GameplayView } from "@/components/luna/views/gameplay-view";
 import { HistoriqueView } from "@/components/luna/views/historique-view";
 import { ParametresView } from "@/components/luna/views/parametres-view";
 import { useLunaStore } from "@/hooks/use-luna-store";
@@ -55,7 +53,6 @@ const NAV_GROUPS: Array<{ label: string; items: NavItem[] }> = [
     items: [
       { id: "atelier", label: "Atelier Luau", icon: Hammer },
       { id: "clinique", label: "Clinique du code", icon: Stethoscope },
-      { id: "economie", label: "Gameplay & économie", icon: Gamepad2 },
     ],
   },
   {
@@ -182,8 +179,6 @@ export function AppShell() {
         return <AtelierView />;
       case "clinique":
         return <CliniqueView />;
-      case "economie":
-        return <GameplayView />;
       case "historique":
         return <HistoriqueView />;
       case "parametres":

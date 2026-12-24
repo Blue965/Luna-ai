@@ -5,6 +5,8 @@
  * modifiables par l'utilisateur. Elles sont injectées au moment de l'appel IA.
  */
 import { creationSkillsPrompt } from "@/server/creation-skills";
+import { learningPrompt } from "@/server/luna-learning";
+import type { LunaLearning } from "@/lib/types";
 
 export const LUNA_IDENTITY = `Tu es Luna, une experte en Roblox Studio, Luau, architecture de gameplay et sécurité des jeux Roblox.
 
@@ -97,7 +99,8 @@ Ne réponds JAMAIS avec du JSON : réponds en markdown français naturel, comme 
 
 export function getSystemPrompt(
   assistant: "atelier" | "clinique" | "gameplay" | "mission",
-  request = ""
+  request = "",
+  learning?: LunaLearning | null
 ): string {
   const base = assistant === "atelier" ? ATELIER_SYSTEM_PROMPT
     : assistant === "clinique" ? CLINIQUE_SYSTEM_PROMPT
@@ -106,7 +109,12 @@ export function getSystemPrompt(
   const completeGame = assistant === "mission" &&
     /\b(jeu|game|rbxlx?|place)\b/i.test(request) &&
     /\b(complet|cré[ée]|construis|génère|exporte|jouable|developpe|développe)\b/i.test(request);
-  return base + creationSkillsPrompt(assistant, request) + (completeGame ? COMPLETE_GAME_QUALITY_GATE : "");
+  return (
+    base +
+    creationSkillsPrompt(assistant, request) +
+    (completeGame ? COMPLETE_GAME_QUALITY_GATE : "") +
+    learningPrompt(learning)
+  );
 }
 
 /* ------------------------------------------------------------------ */

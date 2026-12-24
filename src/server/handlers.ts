@@ -9,10 +9,12 @@ import { jsonError, readJsonBody, requireUser, sanitizeUserContent } from "@/ser
 import { loadUser, type LunaUser } from "@/server/auth";
 import { isRobloxOAuthConfigured } from "@/server/roblox-oauth";
 import {
-  creationSchema, debugSchema, gameplaySchema, generateSchema, missionPlanActionSchema, missionSchema,
+  creationSchema, debugSchema, gameplaySchema, generateSchema, learningActionSchema, missionPlanActionSchema, missionSchema,
   preferencesSchema, profileUpdateSchema,
   studioConnectionActionSchema, firstIssueMessage,
 } from "@/lib/validation";
+import { cleanLessonText, EMPTY_LUNA_LEARNING, normalizeLearning } from "@/server/luna-learning";
+import { LUNA_MAX_LESSONS } from "@/lib/types";
 import { AI_RATE_LIMIT, rateLimit } from "@/server/rate-limit";
 import { getSystemPrompt } from "@/server/prompts";
 import { AiGatewayError, callLuna, extractJsonObject, generateCreationImage, type AiMessage } from "@/server/provider";
@@ -30,7 +32,7 @@ import { buildStudioPluginSource } from "@/server/studio-plugin-source";
 import { parsePreferences } from "@/server/preferences";
 import type {
   AppPublicConfig, AssistantType, ConversationDetail, ConversationSummary, CreationResult, DiagnosisResult,
-  GameplayReply, GenerationResult, MissionChatResponse, MissionHistory, ScriptLevel,
+  GameplayReply, GenerationResult, MissionChatResponse, MissionHistory, ScriptLevel, UserPreferences,
   StudioConnectionStatus, UserProfile, UserStats,
 } from "@/lib/types";
 
@@ -153,9 +155,10 @@ export async function generate(request: Request): Promise<Response> {
   const rl = limited(`atelier:${user.id}`, "générations"); if (rl) return rl;
   const description = sanitizeUserContent(input.description);
   const userContent = `<demande_utilisateur>\nDescription : ${description}\nType de script : ${input.scriptType}\nNiveau : ${LEVEL_LABEL[input.level]}\nPriorité : ${input.focus}\n</demande_utilisateur>\n\nRéponds uniquement avec l'objet JSON demandé dans tes instructions.`;
+  const prefs = parsePreferences(JSON.stringify(user.preferences ?? {}));
   let ai;
   try {
-    ai = await callLuna(getSystemPrompt("atelier", userContent), [{ role: "user", content: userContent }], parsePreferences(JSON.stringify(user.preferences ?? {})).builtinModel);
+    ai = await callLuna(getSystemPrompt("atelier", userContent, prefs.lunaLearning), [{ role: "user", content: userContent }], prefs.builtinModel);
   } catch (e) { return aiError(e); }
   const json = extractJsonObject<Record<string, unknown>>(ai.content);
   const script = typeof json?.script === "string" && json.script.trim() ? json.script : null;
@@ -188,9 +191,10 @@ export async function debug(request: Request): Promise<Response> {
   const errorMessage = sanitizeUserContent(input.errorMessage);
   const context = input.context ? sanitizeUserContent(input.context) : "";
   const userContent = `<cas_a_analyser>\nMessage d'erreur (Output Roblox Studio) :\n${errorMessage}\n\nCode source :\n\`\`\`lua\n${code}\n\`\`\`\n${context ? `\nContexte supplémentaire : ${context}\n` : ""}</cas_a_analyser>\n\nRéponds uniquement avec l'objet JSON demandé dans tes instructions.`;
+  const prefs = parsePreferences(JSON.stringify(user.preferences ?? {}));
   let ai;
   try {
-    ai = await callLuna(getSystemPrompt("clinique", userContent), [{ role: "user", content: userContent }], parsePreferences(JSON.stringify(user.preferences ?? {})).builtinModel);
+    ai = await callLuna(getSystemPrompt("clinique", userContent, prefs.lunaLearning), [{ role: "user", content: userContent }], prefs.builtinModel);
   } catch (e) { return aiError(e); }
   const json = extractJsonObject<Record<string, unknown>>(ai.content);
   const codeCorrige = typeof json?.codeCorrige === "string" && json.codeCorrige.trim() ? json.codeCorrige : null;
@@ -228,9 +232,10 @@ export async function gameplay(request: Request): Promise<Response> {
     conversationId = conv.id;
     history = (await lastMessages(conv.id, 12)).reverse().map((m) => ({ role: m.role === "assistant" ? "assistant" : "user", content: m.content }));
   }
+  const prefs = parsePreferences(JSON.stringify(user.preferences ?? {}));
   let ai;
   try {
-    ai = await callLuna(getSystemPrompt("gameplay", message), [...history, { role: "user", content: message }], parsePreferences(JSON.stringify(user.preferences ?? {})).builtinModel);
+    ai = await callLuna(getSystemPrompt("gameplay", message, prefs.lunaLearning), [...history, { role: "user", content: message }], prefs.builtinModel);
   } catch (e) { return aiError(e); }
   const pair = [{ role: "user", content: message }, { role: "assistant", content: ai.content }];
   if (!conversationId) {
@@ -352,11 +357,12 @@ export async function missionPost(request: Request): Promise<Response> {
   }
   await addMessages(conversationId, [{ role: "user", content: message }]);
   const turnStart = new Date();
-  const builtinModel = parsePreferences(JSON.stringify(user.preferences ?? {})).builtinModel;
+  const prefs = parsePreferences(JSON.stringify(user.preferences ?? {}));
+  const builtinModel = prefs.builtinModel;
   if (!wantsMissionStream(request)) {
     let turn;
     try {
-      turn = await runMissionTurn({ userId: user.id, conversationId, history, userMessage, thinkingMode: input.thinkingMode, questionMode, builtinModel });
+      turn = await runMissionTurn({ userId: user.id, conversationId, history, userMessage, thinkingMode: input.thinkingMode, questionMode, builtinModel, learning: prefs.lunaLearning });
     } catch (e) { return aiError(e); }
     return finishTurn(conversationId, turnStart, turn, false);
   }
@@ -365,7 +371,7 @@ export async function missionPost(request: Request): Promise<Response> {
     let turn;
     try {
       turn = await runMissionTurn(
-        { userId: user.id, conversationId, history, userMessage, thinkingMode: input.thinkingMode, questionMode, builtinModel },
+        { userId: user.id, conversationId, history, userMessage, thinkingMode: input.thinkingMode, questionMode, builtinModel, learning: prefs.lunaLearning },
         {
           onDelta: (text) => send({ type: "delta", text }),
           onActivity: (activity) => send({ type: "activity", activity }),
@@ -401,11 +407,12 @@ export async function missionPlan(request: Request): Promise<Response> {
     ? `[Système] L'utilisateur a ACCEPTÉ le plan « ${plan.title} ». Exécute-le MAINTENANT, sans reproposer un plan : pour chaque étape, appelle maj_etape avec statut "en_cours", réalise le travail, puis maj_etape avec "terminee" ou "echouee". Insère les scripts en un lot ou, pour un fichier de jeu, appelle creer_fichier_jeu. Termine par terminer_plan et un bilan court des résultats réels. Si un export .rbxlx a été créé, ne régénère pas son code dans la réponse : le téléchargement contient déjà les scripts complets.`
     : `[Système] L'utilisateur a REFUSÉ le plan « ${plan.title} ».${cleanFeedback ? ` Son commentaire : « ${cleanFeedback} ».` : ""} Propose un plan corrigé avec propose_plan (ou demande les précisions manquantes), puis réponds brièvement.`;
   const turnStart = new Date();
-  const builtinModel = parsePreferences(JSON.stringify(user.preferences ?? {})).builtinModel;
+  const prefs = parsePreferences(JSON.stringify(user.preferences ?? {}));
+  const builtinModel = prefs.builtinModel;
   if (!wantsMissionStream(request)) {
     let turn;
     try {
-      turn = await runMissionTurn({ userId: user.id, conversationId, history, userMessage: modelMessage, thinkingMode, acceptedPlan: accepted, builtinModel });
+      turn = await runMissionTurn({ userId: user.id, conversationId, history, userMessage: modelMessage, thinkingMode, acceptedPlan: accepted, builtinModel, learning: prefs.lunaLearning });
     } catch (e) {
       // L'exécution a échoué : le plan ne doit pas rester bloqué « en cours ».
       if (accepted) await supabaseAdmin.from("action_plans").update({ status: "cancelled", updated_at: now() }).eq("id", plan.id).eq("status", "accepted");
@@ -418,7 +425,7 @@ export async function missionPlan(request: Request): Promise<Response> {
     let turn;
     try {
       turn = await runMissionTurn(
-        { userId: user.id, conversationId, history, userMessage: modelMessage, thinkingMode, acceptedPlan: accepted, builtinModel },
+        { userId: user.id, conversationId, history, userMessage: modelMessage, thinkingMode, acceptedPlan: accepted, builtinModel, learning: prefs.lunaLearning },
         {
           onDelta: (text) => send({ type: "delta", text }),
           onActivity: (activity) => send({ type: "activity", activity }),
@@ -540,7 +547,7 @@ export async function stats(request: Request): Promise<Response> {
   for (const r of rows) if (r.assistant_type in counts) counts[r.assistant_type as AssistantType]++;
   const recent = rows.slice(0, 6);
   const s: UserStats = {
-    generations: counts.atelier, bugs: counts.clinique, gameplay: counts.gameplay,
+    generations: counts.atelier, bugs: counts.clinique, gameplay: counts.gameplay, missions: counts.mission,
     total: rows.length, recent: summaries(recent, await messageCounts(recent.map((r) => r.id))),
   };
   return Response.json(s);
@@ -593,8 +600,64 @@ export async function preferencesPatch(request: Request): Promise<Response> {
   if ("response" in auth) return auth.response;
   const parsed = await readJsonBody(request, preferencesSchema);
   if ("response" in parsed) return parsed.response;
-  await supabaseAdmin.from("profiles").update({ preferences: parsed.data as never, updated_at: now() }).eq("id", auth.user.id);
-  return Response.json({ ok: true, preferences: parsed.data });
+  // L'apprentissage est géré par /api/user/learning : on le préserve toujours.
+  const current = parsePreferences(JSON.stringify(auth.user.preferences ?? {}));
+  const next: UserPreferences = {
+    ...parsed.data,
+    builtinModel: parsed.data.builtinModel as UserPreferences["builtinModel"],
+    lunaLearning: current.lunaLearning,
+  };
+  await supabaseAdmin.from("profiles").update({ preferences: next as never, updated_at: now() }).eq("id", auth.user.id);
+  return Response.json({ ok: true, preferences: next });
+}
+
+/** Ajoute/retire une consigne apprise ou enregistre un retour utile/inutile. */
+export async function learningPost(request: Request): Promise<Response> {
+  const auth = await requireUser(request);
+  if ("response" in auth) return auth.response;
+  const parsed = await readJsonBody(request, learningActionSchema);
+  if ("response" in parsed) return parsed.response;
+  const input = parsed.data;
+  const current = parsePreferences(JSON.stringify(auth.user.preferences ?? {}));
+  const learning = normalizeLearning(current.lunaLearning ?? EMPTY_LUNA_LEARNING);
+  let next = learning;
+  if (input.action === "teach") {
+    const text = cleanLessonText(input.text);
+    if (text.length < 3) return jsonError(400, "Consigne trop courte.", "LESSON_TOO_SHORT");
+    if (!learning.lessons.some((lesson) => lesson.text.toLowerCase() === text.toLowerCase())) {
+      if (learning.lessons.length >= LUNA_MAX_LESSONS) {
+        return jsonError(
+          409,
+          `Luna a déjà ${LUNA_MAX_LESSONS} consignes. Supprime-en une pour en apprendre une nouvelle.`,
+          "LESSON_LIMIT",
+        );
+      }
+      next = {
+        ...learning,
+        lessons: [
+          ...learning.lessons,
+          { id: crypto.randomUUID(), text, createdAt: now() },
+        ],
+      };
+    }
+  } else if (input.action === "remove") {
+    next = {
+      ...learning,
+      lessons: learning.lessons.filter((lesson) => lesson.id !== input.id),
+    };
+  } else {
+    next = {
+      ...learning,
+      useful: learning.useful + (input.useful ? 1 : 0),
+      notUseful: learning.notUseful + (input.useful ? 0 : 1),
+    };
+  }
+  const nextPrefs: UserPreferences = { ...current, lunaLearning: next };
+  const { error } = await supabaseAdmin.from("profiles")
+    .update({ preferences: nextPrefs as never, updated_at: now() })
+    .eq("id", auth.user.id);
+  if (error) return jsonError(500, "Impossible d'enregistrer l'apprentissage.", "LEARNING_SAVE_FAILED");
+  return Response.json({ ok: true, learning: next });
 }
 
 export async function accountDelete(request: Request): Promise<Response> {

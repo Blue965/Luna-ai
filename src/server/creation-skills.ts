@@ -60,6 +60,24 @@ DataStoreService côté serveur uniquement, pcall, UpdateAsync pour modification
 Livrer scripts complets sans TODO bloquant, avec une installation reproductible qui ne duplique pas les objets à chaque lancement. N'ajouter aucune dépendance payante ni asset externe sans le signaler.`,
   },
   {
+    id: "retention-monetization",
+    name: "Rétention, quêtes et monétisation honnête",
+    assistants: ["atelier", "mission"],
+    instructions: `Concevoir la boucle de rétention avant la monétisation : objectif quotidien clair, récompense à la hauteur du temps demandé, retour du joueur sans pression artificielle. Éviter les mécaniques punitives, les timers manipulateurs et les promesses de gain garanti.
+Pour les Game Pass, DevProducts, abonnements et Battle Pass : vérifier les règles et politiques Roblox en vigueur, ne jamais proposer de hasard payant assimilable à un jeu d'argent, ni d'avantage payant qui détruit l'équilibre du PvP. Expliquer les achats clairement et garder le progrès principal accessible sans payer.
+Définir les récompenses quotidiennes avec des valeurs chiffrées, une progression de streaks bornée et une gestion des jours manqués sans culpabilisation. Les achats et récompenses sont toujours validés côté serveur, avec reçus, anti-double-clic et anti-rejeu.
+Prévoir les cas limites : joueur qui change de fuseau horaire, réclamation en double, échec réseau après paiement, retour d'une ancienne version. Fournir un script court et des tableaux de valeurs d'exemple quand c'est utile.`,
+  },
+  {
+    id: "accessibility-localization",
+    name: "Accessibilité, manette et localisation",
+    assistants: ["atelier", "clinique", "mission"],
+    instructions: `Rendre l'expérience jouable à la manette, au tactile, au clavier et à la souris : utiliser Activated, la navigation gui et des cibles confortables ; ne jamais dépendre uniquement du survol ou d'un clic droit. Prévoir le focus visible et des libellés compréhensibles.
+Soigner la lisibilité : contraste suffisant, taille de texte adaptée, pas d'information portée uniquement par la couleur, option pour réduire les animations, les flashs et les secousses. Les boutons ont un état clairement identifiable, et les erreurs sont expliquées en texte.
+Pour la localisation, éviter de concaténer des phrases fragmentées et de dessiner du texte dans des images ; regrouper les chaînes dans une table ou un ModuleScript et prévoir les langues à droite ou les textes plus longs sans débordement. Ne pas inventer de traductions officielles Roblox : fournir une structure prête à traduire.
+Tester avec une manette, un écran tactile, une fenêtre étroite et un texte long. Signaler ce qui reste à valider visuellement dans Studio.`,
+  },
+  {
     id: "game-design",
     name: "Gameplay, économie et progression",
     assistants: ["atelier", "gameplay", "mission"],
@@ -139,6 +157,8 @@ const SKILL_MATCHERS: Record<string, RegExp> = {
   "npc-ai": /\b(npc|pnj|ennemi|pathfinding|pathfind|patrouille|poursuite|aggro|zombie)\b/i,
   "combat-abilities": /\b(combat|attaque|arme|d[ée]g[âa]t|hitbox|comp[ée]tence|ability|projectile|cooldown|pvp)\b/i,
   "audio-mesh-models": /\b(sfx|son|sonore|audio|musique|mesh|mod[èe]le|model|3d|particule sonore)\b/i,
+  "retention-monetization": /\b(r[ée]tention|mon[ée]tis|battle ?pass|game ?pass|dev ?product|abonnement|boutique premium|qu[êe]te quotidienne|daily reward|r[ée]compense quotidienne)\b/i,
+  "accessibility-localization": /\b(accessib|localis|traduction|multilingue|langue|manette|contraste|handicap|gamepad)\b/i,
   verification: /$^/,
 };
 

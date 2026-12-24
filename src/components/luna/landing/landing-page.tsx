@@ -14,7 +14,6 @@ import {
   Code2,
   Download,
   FileArchive,
-  Gamepad2,
   Image as ImageIcon,
   Infinity as InfinityIcon,
   Layers,
@@ -936,21 +935,21 @@ function FeaturesSection() {
             </button>
           </article>
 
-          {/* Gameplay & systèmes */}
+          {/* Apprentissage & outils */}
           <article className="feature-card p-6 sm:p-7">
             <span className="feature-icon">
-              <Gamepad2 size={18} />
+              <BrainCircuit size={18} />
             </span>
             <h3 className="mt-5 text-[20px] font-semibold tracking-[-0.03em] text-white">
-              Gameplay, économie &amp; outils dev
+              Apprentissage, Thinking &amp; outils dev
             </h3>
             <p className="mt-3 text-[13.5px] leading-relaxed text-zinc-400">
               Atelier Luau pour générer un script propre, Clinique du code pour
-              corriger une erreur Output, assistant Gameplay pour équilibrer
-              quêtes, économie et progression.
+              corriger une erreur Output, mode Thinking et consignes apprises
+              pour pousser Luna au maximum.
             </p>
             <div className="mt-5 flex flex-wrap gap-2">
-              {["Atelier Luau", "Clinique", "Gameplay", "Thinking"].map((tag) => (
+              {["Atelier Luau", "Clinique", "Thinking", "Luna Learning"].map((tag) => (
                 <span key={tag} className="mode-chip !h-8">
                   <Code2 size={12} /> {tag}
                 </span>

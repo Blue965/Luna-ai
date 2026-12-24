@@ -19,7 +19,6 @@ export type ViewId =
   | "creations"
   | "atelier"
   | "clinique"
-  | "economie"
   | "historique"
   | "parametres";
 
@@ -513,6 +512,23 @@ export const BUILTIN_MODELS: readonly (BuiltinModel & {
 ];
 export const DEFAULT_BUILTIN_MODEL: BuiltinModelId = "openai/gpt-6-astra";
 
+/** Consigne personnelle apprise par Luna pour un compte. */
+export interface LunaLesson {
+  id: string;
+  text: string;
+  createdAt: string;
+}
+
+/** Mémoire d'apprentissage personnelle de Luna (stockée dans les préférences). */
+export interface LunaLearning {
+  lessons: LunaLesson[];
+  useful: number;
+  notUseful: number;
+}
+
+export const LUNA_MAX_LESSONS = 24;
+export const LUNA_LESSON_MAX_LENGTH = 280;
+
 export interface UserPreferences {
   defaultLevel: ScriptLevel;
   defaultScriptType: ScriptType;
@@ -521,6 +537,8 @@ export interface UserPreferences {
   reduceMotion: boolean;
   /** Modèle Luna intégré choisi pour les générations. */
   builtinModel?: BuiltinModelId;
+  /** Consignes personnelles et retours utilisés pour personnaliser les réponses. */
+  lunaLearning?: LunaLearning;
 }
 
 export const DEFAULT_PREFERENCES: UserPreferences = {
@@ -529,6 +547,7 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   defaultFocus: "general",
   detailLevel: "detaille",
   reduceMotion: false,
+  lunaLearning: { lessons: [], useful: 0, notUseful: 0 },
 };
 
 /** Type de compte : Roblox (OAuth), email (custom) ou démo. */
@@ -606,6 +625,7 @@ export interface UserStats {
   generations: number;
   bugs: number;
   gameplay: number;
+  missions: number;
   total: number;
   recent: ConversationSummary[];
 }

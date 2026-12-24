@@ -3052,6 +3052,92 @@
 .mwx-prose {
   overflow-wrap: anywhere;
 }
+.mwx-feedback {
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px solid rgba(255, 255, 255, 0.055);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.mwx-feedback-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.mwx-feedback-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.025);
+  color: #8d90a4;
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    color 0.15s ease,
+    background 0.15s ease;
+}
+.mwx-feedback-btn:hover:not(:disabled) {
+  border-color: rgba(167, 139, 250, 0.4);
+  color: #d8d4f5;
+}
+.mwx-feedback-btn:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+.mwx-feedback-btn[aria-pressed="true"] {
+  border-color: rgba(139, 92, 246, 0.45);
+  background: rgba(139, 92, 246, 0.14);
+  color: #d8ccff;
+  opacity: 1;
+}
+.mwx-feedback-thanks {
+  font-size: 11.5px;
+  color: #7dd3a8;
+}
+.mwx-teach {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.mwx-teach input {
+  flex: 1 1 220px;
+  min-width: 0;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(8, 8, 14, 0.65);
+  color: #eceaf8;
+  font: inherit;
+  font-size: 12px;
+  outline: none;
+}
+.mwx-teach input:focus {
+  border-color: rgba(167, 139, 250, 0.55);
+}
+.mwx-teach button {
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 9px;
+  border: 1px solid rgba(139, 92, 246, 0.45);
+  background: rgba(124, 58, 237, 0.72);
+  color: #fff;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.mwx-teach button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
 .mwx-prose.is-streaming > div > p:last-child::after,
 .mwx-prose.is-streaming > div > h3:last-child::after,
 .mwx-prose.is-streaming > div > h4:last-child::after,

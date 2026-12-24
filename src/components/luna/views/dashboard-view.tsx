@@ -5,7 +5,6 @@ import {
   ArrowUp,
   Bot,
   Bug,
-  Gamepad2,
   Hammer,
   History,
   Image as ImageIcon,
@@ -92,13 +91,6 @@ const QUICK_ACCESS: Array<{
     tone: "rose",
   },
   {
-    view: "economie",
-    icon: Gamepad2,
-    title: "Gameplay & économie",
-    text: "Équilibrer progression, quêtes et boutique",
-    tone: "emerald",
-  },
-  {
     view: "historique",
     icon: History,
     title: "Historique",
@@ -162,6 +154,7 @@ export function DashboardView() {
             generations: 0,
             bugs: 0,
             gameplay: 0,
+            missions: 0,
             total: 0,
             recent: [],
           });
@@ -328,7 +321,7 @@ export function DashboardView() {
           [
             ["Scripts générés", stats?.generations ?? null, Hammer],
             ["Bugs analysés", stats?.bugs ?? null, Bug],
-            ["Sessions gameplay", stats?.gameplay ?? null, Gamepad2],
+            ["Missions Chat Luna", stats?.missions ?? null, History],
           ] as const
         ).map(([label, value, Icon]) => (
           <div key={String(label)}>

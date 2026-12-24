@@ -21,6 +21,8 @@ import {
   Loader2,
   ShieldCheck,
   Sparkles,
+  ThumbsDown,
+  ThumbsUp,
   UserRound,
   Volume2,
   VolumeX,
@@ -52,11 +54,13 @@ import {
 import type {
   ActionPlanView,
   GameExportView,
+  LunaLearning,
   MissionActivity,
   MissionChatResponse,
   MissionHistory,
   StudioConnectionStatus,
 } from "@/lib/types";
+import { LUNA_LESSON_MAX_LENGTH } from "@/lib/types";
 
 interface MissionEntry {
   id: string;
@@ -119,6 +123,128 @@ function ActivityChip({ activity }: { activity: MissionActivity }) {
       )}
       <span>{activity.label}</span>
     </span>
+  );
+}
+
+async function postLearning(
+  payload: Record<string, unknown>,
+): Promise<{ learning?: LunaLearning; error?: string } | null> {
+  try {
+    const response = await apiFetch("/api/user/learning", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = (await response.json().catch(() => null)) as {
+      learning?: LunaLearning;
+      error?: string;
+    } | null;
+    if (!response.ok || !data?.learning) {
+      toast.error(data?.error ?? "Impossible d'enregistrer ce retour.");
+      return null;
+    }
+    const current = useLunaStore.getState().user;
+    if (current) {
+      useLunaStore.getState().setUser({
+        ...current,
+        preferences: { ...current.preferences, lunaLearning: data.learning },
+      });
+    }
+    return data;
+  } catch {
+    toast.error("Erreur réseau pendant l'apprentissage.");
+    return null;
+  }
+}
+
+/**
+ * Retour rapide sur une réponse de Luna : « Utile » ou « À améliorer ».
+ * Un 👎 ouvre un champ pour transformer la correction en consigne apprise
+ * et ainsi améliorer les réponses suivantes, sur tous les assistants.
+ */
+function AnswerFeedback() {
+  const [sent, setSent] = useState<"up" | "down" | null>(null);
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const rate = async (useful: boolean) => {
+    if (busy || sent) return;
+    setSent(useful ? "up" : "down");
+    setBusy(true);
+    const data = await postLearning({ action: "feedback", useful });
+    setBusy(false);
+    if (!data) {
+      setSent(null);
+      return;
+    }
+    if (useful) toast.success("Merci ! Luna prend note de ce retour.");
+    else setOpen(true);
+  };
+
+  const teach = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const lesson = text.trim();
+    if (lesson.length < 3) {
+      toast.error("Écris ce que Luna doit retenir (3 caractères minimum).");
+      return;
+    }
+    setBusy(true);
+    const data = await postLearning({ action: "teach", text: lesson });
+    setBusy(false);
+    if (!data) return;
+    setText("");
+    setOpen(false);
+    toast.success(
+      "Luna a retenu cette consigne pour toutes ses prochaines réponses.",
+    );
+  };
+
+  return (
+    <div className="mwx-feedback">
+      <div className="mwx-feedback-actions">
+        <button
+          type="button"
+          className="mwx-feedback-btn"
+          aria-label="Réponse utile"
+          aria-pressed={sent === "up"}
+          disabled={busy || sent !== null}
+          onClick={() => void rate(true)}
+        >
+          <ThumbsUp size={12} aria-hidden="true" />
+          Utile
+        </button>
+        <button
+          type="button"
+          className="mwx-feedback-btn"
+          aria-label="Réponse à améliorer"
+          aria-pressed={sent === "down"}
+          disabled={busy || sent !== null}
+          onClick={() => void rate(false)}
+        >
+          <ThumbsDown size={12} aria-hidden="true" />
+          À améliorer
+        </button>
+        {sent === "up" ? (
+          <span className="mwx-feedback-thanks">Merci, c&apos;est noté.</span>
+        ) : null}
+      </div>
+      {open ? (
+        <form className="mwx-teach" onSubmit={(e) => void teach(e)}>
+          <input
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            maxLength={LUNA_LESSON_MAX_LENGTH}
+            placeholder="Que doit retenir Luna pour la prochaine fois ?"
+            aria-label="Consigne à apprendre à Luna"
+            disabled={busy}
+          />
+          <button type="submit" disabled={busy || text.trim().length < 3}>
+            {busy ? "Enregistrement…" : "Apprendre"}
+          </button>
+        </form>
+      ) : null}
+    </div>
   );
 }
 
@@ -910,6 +1036,7 @@ export function MissionView({ onMenu }: { onMenu: () => void }) {
                         >
                           {renderAssistantContent(entry.content)}
                         </div>
+                        {!entry.streaming ? <AnswerFeedback /> : null}
                       </div>
                     </div>
                   ),

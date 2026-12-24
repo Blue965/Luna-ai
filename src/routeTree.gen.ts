@@ -29,6 +29,7 @@ import { Route as ApiPublicPollRouteImport } from './routes/api/public/poll'
 import { Route as ApiPublicResultRouteImport } from './routes/api/public/result'
 import { Route as ApiStudioConnectionRouteImport } from './routes/api/studio/connection'
 import { Route as ApiUserAccountRouteImport } from './routes/api/user/account'
+import { Route as ApiUserLearningRouteImport } from './routes/api/user/learning'
 import { Route as ApiUserPreferencesRouteImport } from './routes/api/user/preferences'
 import { Route as ApiUserProfileRouteImport } from './routes/api/user/profile'
 import { Route as AuthRobloxCompleteRouteImport } from './routes/auth/roblox/complete'
@@ -140,6 +141,11 @@ const ApiUserAccountRoute = ApiUserAccountRouteImport.update({
   path: '/api/user/account',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiUserLearningRoute = ApiUserLearningRouteImport.update({
+  id: '/api/user/learning',
+  path: '/api/user/learning',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiUserPreferencesRoute = ApiUserPreferencesRouteImport.update({
   id: '/api/user/preferences',
   path: '/api/user/preferences',
@@ -211,6 +217,7 @@ export interface FileRoutesByFullPath {
   '/api/public/result': typeof ApiPublicResultRoute
   '/api/studio/connection': typeof ApiStudioConnectionRoute
   '/api/user/account': typeof ApiUserAccountRoute
+  '/api/user/learning': typeof ApiUserLearningRoute
   '/api/user/preferences': typeof ApiUserPreferencesRoute
   '/api/user/profile': typeof ApiUserProfileRoute
   '/auth/roblox/complete': typeof AuthRobloxCompleteRoute
@@ -243,6 +250,7 @@ export interface FileRoutesByTo {
   '/api/public/result': typeof ApiPublicResultRoute
   '/api/studio/connection': typeof ApiStudioConnectionRoute
   '/api/user/account': typeof ApiUserAccountRoute
+  '/api/user/learning': typeof ApiUserLearningRoute
   '/api/user/preferences': typeof ApiUserPreferencesRoute
   '/api/user/profile': typeof ApiUserProfileRoute
   '/auth/roblox/complete': typeof AuthRobloxCompleteRoute
@@ -276,6 +284,7 @@ export interface FileRoutesById {
   '/api/public/result': typeof ApiPublicResultRoute
   '/api/studio/connection': typeof ApiStudioConnectionRoute
   '/api/user/account': typeof ApiUserAccountRoute
+  '/api/user/learning': typeof ApiUserLearningRoute
   '/api/user/preferences': typeof ApiUserPreferencesRoute
   '/api/user/profile': typeof ApiUserProfileRoute
   '/auth/roblox/complete': typeof AuthRobloxCompleteRoute
@@ -310,6 +319,7 @@ export interface FileRouteTypes {
     | '/api/public/result'
     | '/api/studio/connection'
     | '/api/user/account'
+    | '/api/user/learning'
     | '/api/user/preferences'
     | '/api/user/profile'
     | '/auth/roblox/complete'
@@ -342,6 +352,7 @@ export interface FileRouteTypes {
     | '/api/public/result'
     | '/api/studio/connection'
     | '/api/user/account'
+    | '/api/user/learning'
     | '/api/user/preferences'
     | '/api/user/profile'
     | '/auth/roblox/complete'
@@ -374,6 +385,7 @@ export interface FileRouteTypes {
     | '/api/public/result'
     | '/api/studio/connection'
     | '/api/user/account'
+    | '/api/user/learning'
     | '/api/user/preferences'
     | '/api/user/profile'
     | '/auth/roblox/complete'
@@ -407,6 +419,7 @@ export interface RootRouteChildren {
   ApiPublicResultRoute: typeof ApiPublicResultRoute
   ApiStudioConnectionRoute: typeof ApiStudioConnectionRoute
   ApiUserAccountRoute: typeof ApiUserAccountRoute
+  ApiUserLearningRoute: typeof ApiUserLearningRoute
   ApiUserPreferencesRoute: typeof ApiUserPreferencesRoute
   ApiUserProfileRoute: typeof ApiUserProfileRoute
   AuthRobloxCompleteRoute: typeof AuthRobloxCompleteRoute
@@ -562,6 +575,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiUserAccountRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/user/learning': {
+      id: '/api/user/learning'
+      path: '/api/user/learning'
+      fullPath: '/api/user/learning'
+      preLoaderRoute: typeof ApiUserLearningRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/user/preferences': {
       id: '/api/user/preferences'
       path: '/api/user/preferences'
@@ -655,6 +675,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicResultRoute: ApiPublicResultRoute,
   ApiStudioConnectionRoute: ApiStudioConnectionRoute,
   ApiUserAccountRoute: ApiUserAccountRoute,
+  ApiUserLearningRoute: ApiUserLearningRoute,
   ApiUserPreferencesRoute: ApiUserPreferencesRoute,
   ApiUserProfileRoute: ApiUserProfileRoute,
   AuthRobloxCompleteRoute: AuthRobloxCompleteRoute,

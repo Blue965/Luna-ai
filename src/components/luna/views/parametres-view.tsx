@@ -5,8 +5,20 @@
  */
 import { apiFetch } from "@/lib/api-client";
 import { useClerk } from "@clerk/tanstack-react-start";
-import { useCallback, useEffect, useState } from "react";
-import { Check, Loader2, LogOut, Settings, ShieldCheck, Trash2, UserRound } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  BrainCircuit,
+  Check,
+  Loader2,
+  LogOut,
+  Plus,
+  Settings,
+  ShieldCheck,
+  ThumbsDown,
+  ThumbsUp,
+  Trash2,
+  UserRound,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -29,7 +41,16 @@ import { DemoBadge } from "@/components/luna/demo-badge";
 import { useLunaStore } from "@/hooks/use-luna-store";
 import { toast } from "sonner";
 import { AVATAR_COLORS, preferencesSchema, profileUpdateSchema } from "@/lib/validation";
-import type { ScriptFocus, ScriptLevel, ScriptType, UserPreferences, UserStats } from "@/lib/types";
+import {
+  LUNA_LESSON_MAX_LENGTH,
+  LUNA_MAX_LESSONS,
+  type LunaLearning,
+  type ScriptFocus,
+  type ScriptLevel,
+  type ScriptType,
+  type UserPreferences,
+  type UserStats,
+} from "@/lib/types";
 
 export function ParametresView() {
   const { signOut } = useClerk();
@@ -41,6 +62,9 @@ export function ParametresView() {
   const [saving, setSaving] = useState(false);
   const [savedFlash, setSavedFlash] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [lessonInput, setLessonInput] = useState("");
+  const [learningBusy, setLearningBusy] = useState<string | null>(null);
+  const initializedUserId = useRef<string | null>(null);
 
   // Édition du profil personnalisé (pseudo, bio, couleur d'avatar).
   const [pseudoInput, setPseudoInput] = useState("");
@@ -49,20 +73,29 @@ export function ParametresView() {
   const [savingProfile, setSavingProfile] = useState(false);
 
   useEffect(() => {
-    if (user) {
+    if (!user) {
+      initializedUserId.current = null;
+      return;
+    }
+    if (initializedUserId.current !== user.id) {
+      initializedUserId.current = user.id;
       setPreferences(user.preferences);
       setPseudoInput(user.username);
       setBioInput(user.bio ?? "");
       setColorInput(user.avatarColor ?? "violet");
+      void (async () => {
+        try {
+          const response = await apiFetch("/api/stats");
+          if (response.ok) setStats((await response.json()) as UserStats);
+        } catch {
+          setStats(null);
+        }
+      })();
+    } else {
+      // Synchronise uniquement les préférences (ex. apprentissage) sans
+      // écraser une édition de profil en cours.
+      setPreferences(user.preferences);
     }
-    void (async () => {
-      try {
-        const response = await apiFetch("/api/stats");
-        if (response.ok) setStats((await response.json()) as UserStats);
-      } catch {
-        setStats(null);
-      }
-    })();
   }, [user]);
 
   const savePreferences = useCallback(
@@ -77,11 +110,14 @@ export function ParametresView() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(parsed.data),
         });
+        const data = (await response.json().catch(() => null)) as {
+          preferences?: UserPreferences;
+        } | null;
         if (!response.ok) {
           toast.error("Impossible d'enregistrer les préférences.");
           return;
         }
-        setUser({ ...user, preferences: next });
+        setUser({ ...user, preferences: data?.preferences ?? next });
         setSavedFlash(true);
         setTimeout(() => setSavedFlash(false), 1500);
       } finally {
@@ -90,6 +126,77 @@ export function ParametresView() {
     },
     [user, setUser]
   );
+
+  const applyLearning = useCallback(
+    (updated: LunaLearning) => {
+      setPreferences((prev) => (prev ? { ...prev, lunaLearning: updated } : prev));
+      const latest = useLunaStore.getState().user;
+      if (latest) {
+        setUser({
+          ...latest,
+          preferences: { ...latest.preferences, lunaLearning: updated },
+        });
+      }
+    },
+    [setUser]
+  );
+
+  const runLearningAction = useCallback(
+    async (payload: Record<string, unknown>, busyKey: string): Promise<LunaLearning | null> => {
+      setLearningBusy(busyKey);
+      try {
+        const response = await apiFetch("/api/user/learning", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = (await response.json().catch(() => null)) as {
+          learning?: LunaLearning;
+          error?: string;
+        } | null;
+        if (!response.ok || !data?.learning) {
+          toast.error(data?.error ?? "Impossible de mettre à jour l'apprentissage.");
+          return null;
+        }
+        applyLearning(data.learning);
+        return data.learning;
+      } catch {
+        toast.error("Erreur réseau pendant l'apprentissage.");
+        return null;
+      } finally {
+        setLearningBusy(null);
+      }
+    },
+    [applyLearning]
+  );
+
+  const learning: LunaLearning = preferences?.lunaLearning ?? {
+    lessons: [],
+    useful: 0,
+    notUseful: 0,
+  };
+
+  const addLesson = async (rawText: string) => {
+    const text = rawText.trim();
+    if (text.length < 3) {
+      toast.error("Écris une consigne d'au moins 3 caractères.");
+      return;
+    }
+    const before = learning.lessons.length;
+    const updated = await runLearningAction({ action: "teach", text }, "add");
+    if (!updated) return;
+    setLessonInput("");
+    toast.success(
+      updated.lessons.length > before
+        ? "Luna a appris cette consigne."
+        : "Luna connaît déjà cette consigne."
+    );
+  };
+
+  const removeLesson = async (id: string) => {
+    const updated = await runLearningAction({ action: "remove", id }, `remove:${id}`);
+    if (updated) toast.success("Consigne oubliée.");
+  };
 
   const logout = async () => {
     try {
@@ -389,6 +496,121 @@ export function ParametresView() {
         </div>
       </section>
 
+      {/* Apprentissage personnalisé */}
+      <section aria-labelledby="learning-heading" className="mt-5 rounded-xl border border-violet-500/25 bg-zinc-925 p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 id="learning-heading" className="flex items-center gap-2 text-[15px] font-semibold text-zinc-100">
+            <BrainCircuit className="h-4 w-4 text-violet-400" aria-hidden="true" />
+            Entraînement de Luna
+          </h2>
+          <span className="rounded-full border border-zinc-700/70 bg-zinc-950/60 px-2.5 py-1 text-[11.5px] tabular-nums text-zinc-400">
+            {learning.lessons.length}/{LUNA_MAX_LESSONS} consignes
+          </span>
+        </div>
+        <p className="mt-2 text-[12.5px] leading-relaxed text-zinc-400">
+          Apprends à Luna tes règles, ton style et tes préférences. Elles sont appliquées à chaque
+          réponse de l&apos;Agent Luna, de l&apos;Atelier Luau et de la Clinique du code. Les
+          règles de sécurité et les formats de sortie gardent toujours la priorité.
+        </p>
+
+        <form
+          className="mt-4 flex flex-col gap-2 sm:flex-row"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void addLesson(lessonInput);
+          }}
+        >
+          <Input
+            value={lessonInput}
+            onChange={(e) => setLessonInput(e.target.value)}
+            maxLength={LUNA_LESSON_MAX_LENGTH}
+            placeholder="Ex. : utilise toujours task.wait et explique en 3 phrases maximum."
+            aria-label="Nouvelle consigne à apprendre à Luna"
+            disabled={learningBusy === "add" || learning.lessons.length >= LUNA_MAX_LESSONS}
+            className="h-10 flex-1 border-zinc-800 bg-zinc-950/70 text-sm"
+          />
+          <Button
+            type="submit"
+            disabled={
+              learningBusy === "add" ||
+              lessonInput.trim().length < 3 ||
+              learning.lessons.length >= LUNA_MAX_LESSONS
+            }
+            className="h-10 gap-2 bg-violet-600 font-medium text-white hover:bg-violet-500"
+          >
+            {learningBusy === "add" ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+            ) : (
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+            )}
+            Apprendre
+          </Button>
+        </form>
+
+        {learning.lessons.length === 0 ? (
+          <div className="mt-4 rounded-lg border border-dashed border-zinc-800 bg-zinc-950/50 p-4 text-[12.5px] text-zinc-500">
+            Aucune consigne pour le moment. Essaie par exemple :
+            <div className="mt-2 flex flex-wrap gap-2">
+              {[
+                "Toujours utiliser task.wait, jamais wait().",
+                "Explique en 3 phrases maximum après le code.",
+                "Ajoute des commentaires en français dans chaque script.",
+              ].map((example) => (
+                <button
+                  key={example}
+                  type="button"
+                  onClick={() => setLessonInput(example)}
+                  className="rounded-full border border-zinc-700/70 bg-zinc-900 px-3 py-1 text-[11.5px] text-zinc-300 transition-colors hover:border-violet-500/50 hover:text-violet-200"
+                >
+                  {example}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <ul className="mt-4 space-y-2">
+            {learning.lessons.map((lesson) => (
+              <li
+                key={lesson.id}
+                className="flex items-start justify-between gap-3 rounded-lg border border-zinc-800 bg-zinc-950/60 px-3.5 py-2.5"
+              >
+                <p className="min-w-0 flex-1 break-words text-[13px] leading-relaxed text-zinc-200">
+                  {lesson.text}
+                </p>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => void removeLesson(lesson.id)}
+                  disabled={learningBusy === `remove:${lesson.id}`}
+                  aria-label={`Supprimer la consigne « ${lesson.text} »`}
+                  className="h-7 w-7 shrink-0 text-zinc-500 hover:bg-red-500/10 hover:text-red-400"
+                >
+                  {learningBusy === `remove:${lesson.id}` ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        <div className="mt-4 flex flex-wrap items-center gap-4 border-t border-zinc-800 pt-3 text-[12px] text-zinc-500">
+          <span className="flex items-center gap-1.5">
+            <ThumbsUp className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
+            Réponses utiles : <strong className="text-zinc-300">{learning.useful}</strong>
+          </span>
+          <span className="flex items-center gap-1.5">
+            <ThumbsDown className="h-3.5 w-3.5 text-rose-400" aria-hidden="true" />
+            À améliorer : <strong className="text-zinc-300">{learning.notUseful}</strong>
+          </span>
+          <span className="text-zinc-600">·</span>
+          <span>Note les réponses dans le Chat Luna pour nourrir l&apos;apprentissage.</span>
+        </div>
+      </section>
+
       {/* Utilisation */}
       <section aria-labelledby="usage-heading" className="mt-5 rounded-xl border border-zinc-800 bg-zinc-925 p-5">
         <h2 id="usage-heading" className="text-[15px] font-semibold text-zinc-100">
@@ -398,7 +620,7 @@ export function ParametresView() {
           {[
             { label: "Générations", value: stats?.generations },
             { label: "Bugs analysés", value: stats?.bugs },
-            { label: "Conversations", value: stats?.gameplay },
+            { label: "Missions", value: stats?.missions },
             { label: "Total", value: stats?.total },
           ].map((item) => (
             <div key={item.label} className="rounded-lg border border-zinc-800 bg-zinc-950/60 p-3 text-center">

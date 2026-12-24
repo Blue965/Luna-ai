@@ -13,7 +13,7 @@
 import { sqlDb as supabaseAdmin } from "@/integrations/neon/query-adapter";
 import { extractJsonObject, callLuna, type AiMessage } from "@/server/provider";
 import { getSystemPrompt } from "@/server/prompts";
-import type { AiProviderId, MissionActivity } from "@/lib/types";
+import type { AiProviderId, LunaLearning, MissionActivity } from "@/lib/types";
 import { executeMissionTool, getAliveForUser, type ToolContext } from "@/server/tools";
 import { needsPlanProposal, type ThinkingMode } from "@/lib/mission-options";
 import { parseQuestionnaire, type MissionQuestionnaire } from "@/lib/mission-questions";
@@ -75,6 +75,8 @@ export interface MissionTurnInput {
   userMessage: string;
   /** Modèle intégré choisi dans les préférences. */
   builtinModel?: string;
+  /** Consignes personnelles apprises par l'utilisateur. */
+  learning?: LunaLearning | null;
   thinkingMode?: ThinkingMode;
   /** Mode Questions : Luna prépare un questionnaire avant d'agir. */
   questionMode?: boolean;
@@ -131,7 +133,7 @@ export async function runMissionTurn(
     ...input.history.filter((message) => message.role === "user").slice(-4).map((message) => message.content),
     input.userMessage,
   ].join("\n");
-  const systemPrompt = getSystemPrompt("mission", skillContext);
+  const systemPrompt = getSystemPrompt("mission", skillContext, input.learning);
 
   const messages: AiMessage[] = [
     ...input.history,

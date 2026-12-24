@@ -4,7 +4,7 @@
  */
 import { z } from "zod";
 import { studioPathSchema } from "./studio-tool-validation";
-import { BUILTIN_MODELS } from "./types";
+import { BUILTIN_MODELS, LUNA_LESSON_MAX_LENGTH, LUNA_MAX_LESSONS } from "./types";
 
 const SAFE_TEXT = /^[\s\S]*$/; // Autorise les retours à la ligne, validé par longueur.
 
@@ -144,6 +144,30 @@ export const preferencesSchema = z.object({
   builtinModel: z.enum(BUILTIN_MODEL_IDS).optional(),
 });
 export type PreferencesInput = z.infer<typeof preferencesSchema>;
+
+/** Apprentissage personnalisé : ajouter une consigne, la retirer ou noter une réponse. */
+export const learningActionSchema = z.discriminatedUnion("action", [
+  z.object({
+    action: z.literal("teach"),
+    text: z
+      .string()
+      .trim()
+      .min(3, "Écris une consigne d'au moins 3 caractères.")
+      .max(
+        LUNA_LESSON_MAX_LENGTH,
+        `La consigne ne peut pas dépasser ${LUNA_LESSON_MAX_LENGTH} caractères.`,
+      ),
+  }),
+  z.object({
+    action: z.literal("remove"),
+    id: z.string().trim().min(1).max(64),
+  }),
+  z.object({
+    action: z.literal("feedback"),
+    useful: z.boolean(),
+  }),
+]);
+export type LearningActionInput = z.infer<typeof learningActionSchema>;
 
 /** Extrait le premier message d'erreur lisible d'un résultat Zod. */
 export function firstIssueMessage(error: z.ZodError): string {
