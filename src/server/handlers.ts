@@ -7,6 +7,7 @@ import { clerkClient } from "@clerk/tanstack-react-start/server";
 import { sqlDb as supabaseAdmin } from "@/integrations/neon/query-adapter";
 import { jsonError, readJsonBody, requireUser, sanitizeUserContent } from "@/server/api-utils";
 import { loadUser, type LunaUser } from "@/server/auth";
+import { isRobloxOAuthConfigured } from "@/server/roblox-oauth";
 import {
   creationSchema, debugSchema, gameplaySchema, generateSchema, missionPlanActionSchema, missionSchema,
   preferencesSchema, profileUpdateSchema,
@@ -131,8 +132,12 @@ const asStr = (v: unknown, fb: string) => (typeof v === "string" && v.trim() ? v
 
 /* ------------------------------ Config ------------------------------ */
 export async function config(): Promise<Response> {
-  const cfg: AppPublicConfig = { robloxOAuthConfigured: false, aiProvider: "lovable", version: "1.2.0" };
-  return Response.json(cfg);
+  const cfg: AppPublicConfig = {
+    robloxOAuthConfigured: isRobloxOAuthConfigured(),
+    aiProvider: "lovable",
+    version: "1.2.0",
+  };
+  return Response.json(cfg, { headers: { "Cache-Control": "no-store" } });
 }
 
 /* ------------------------------ Atelier ----------------------------- */
@@ -544,8 +549,9 @@ export async function stats(request: Request): Promise<Response> {
 /* ------------------------------ Profil ------------------------------ */
 function toProfile(u: LunaUser): UserProfile {
   return {
-    id: u.id, username: u.username, displayName: u.displayName, avatarUrl: u.avatarUrl, isDemo: false, robloxUserId: null,
-    email: u.email, authProvider: "email", bio: u.bio, avatarColor: u.avatarColor, createdAt: u.createdAt,
+    id: u.id, username: u.username, displayName: u.displayName, avatarUrl: u.avatarUrl, isDemo: false,
+    robloxUserId: u.robloxUserId ?? null,
+    email: u.email, authProvider: u.authProvider ?? "email", bio: u.bio, avatarColor: u.avatarColor, createdAt: u.createdAt,
     preferences: parsePreferences(JSON.stringify(u.preferences ?? {})),
   };
 }
@@ -571,7 +577,15 @@ export async function profilePatch(request: Request): Promise<Response> {
     ...(avatarColor ? { avatar_color: avatarColor } : {}), updated_at: now(),
   }).eq("id", auth.user.id);
   const fresh = await loadUser(auth.user.id);
-  return Response.json({ ok: true, profile: fresh ? toProfile(fresh) : null });
+  const withIdentity = fresh
+    ? {
+        ...fresh,
+        email: auth.user.email,
+        robloxUserId: auth.user.robloxUserId,
+        authProvider: auth.user.authProvider,
+      }
+    : null;
+  return Response.json({ ok: true, profile: withIdentity ? toProfile(withIdentity) : null });
 }
 
 export async function preferencesPatch(request: Request): Promise<Response> {

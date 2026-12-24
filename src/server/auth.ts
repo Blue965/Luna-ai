@@ -15,6 +15,9 @@ export interface LunaUser {
   avatarColor: string | null;
   preferences: unknown;
   createdAt: string;
+  /** Renseignés à partir de Clerk pour les comptes liés à Roblox OAuth. */
+  robloxUserId?: string | null;
+  authProvider?: "roblox" | "email";
 }
 
 export interface AuthenticatedUser {
@@ -82,20 +85,60 @@ function clerkDisplayName(user: ClerkUser): string | null {
   return name || user.username || null;
 }
 
+interface RobloxClerkIdentity {
+  isRoblox: boolean;
+  robloxUserId: string | null;
+  username: string | null;
+  displayName: string | null;
+  avatarUrl: string | null;
+}
+
+function clerkRobloxIdentity(user: ClerkUser): RobloxClerkIdentity {
+  const meta = (user.privateMetadata ?? {}) as Record<string, unknown>;
+  const rawMetaId = typeof meta.robloxUserId === "string" ? meta.robloxUserId.trim() : "";
+  const metaRobloxId = /^\d{1,32}$/.test(rawMetaId) ? rawMetaId : null;
+  const rawExternalId = typeof user.externalId === "string" ? user.externalId.trim() : "";
+  const externalRobloxId = /^\d{1,32}$/.test(rawExternalId) ? rawExternalId : null;
+  const isRoblox = meta.authProvider === "roblox" || metaRobloxId !== null;
+  if (!isRoblox) {
+    return { isRoblox: false, robloxUserId: null, username: null, displayName: null, avatarUrl: null };
+  }
+  const text = (value: unknown): string | null =>
+    typeof value === "string" && value.trim() ? value.trim() : null;
+  const avatar = text(meta.robloxAvatarUrl);
+  return {
+    isRoblox: true,
+    robloxUserId: metaRobloxId ?? externalRobloxId,
+    username: text(meta.robloxUsername),
+    displayName: text(meta.robloxDisplayName),
+    avatarUrl: avatar && avatar.startsWith("https://") ? avatar : null,
+  };
+}
+
 export async function getAuthenticatedUser(request: Request): Promise<AuthenticatedUser | null> {
   void request;
   const session = await auth();
   if (!session.isAuthenticated || !session.userId) return null;
 
   const clerkUser = await clerkClient().users.getUser(session.userId);
-  const email = clerkEmail(clerkUser);
+  const identity = clerkRobloxIdentity(clerkUser);
+  const email = identity.isRoblox ? null : clerkEmail(clerkUser);
   const user =
     (await loadUser(clerkUser.id)) ??
     (await ensureProfile(clerkUser.id, email, {
-      pseudo: clerkUser.username,
-      full_name: clerkDisplayName(clerkUser),
-      avatar_url: clerkUser.imageUrl,
+      pseudo: identity.username ?? clerkUser.username,
+      full_name: identity.displayName ?? clerkDisplayName(clerkUser),
+      avatar_url: identity.avatarUrl ?? clerkUser.imageUrl,
     }));
 
-  return user ? { user, clerkUserId: clerkUser.id } : null;
+  if (!user) return null;
+  return {
+    user: {
+      ...user,
+      email: identity.isRoblox ? null : user.email,
+      robloxUserId: identity.robloxUserId,
+      authProvider: identity.isRoblox ? "roblox" : "email",
+    },
+    clerkUserId: clerkUser.id,
+  };
 }

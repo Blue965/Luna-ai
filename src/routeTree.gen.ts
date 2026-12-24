@@ -31,10 +31,14 @@ import { Route as ApiStudioConnectionRouteImport } from './routes/api/studio/con
 import { Route as ApiUserAccountRouteImport } from './routes/api/user/account'
 import { Route as ApiUserPreferencesRouteImport } from './routes/api/user/preferences'
 import { Route as ApiUserProfileRouteImport } from './routes/api/user/profile'
+import { Route as AuthRobloxCompleteRouteImport } from './routes/auth/roblox/complete'
 import { Route as ApiAiMissionIndexRouteImport } from './routes/api/ai/mission/index'
 import { Route as ApiAiMissionExportRouteImport } from './routes/api/ai/mission/export'
 import { Route as ApiAiMissionPlanRouteImport } from './routes/api/ai/mission/plan'
 import { Route as ApiAiMissionPlansRouteImport } from './routes/api/ai/mission/plans'
+import { Route as ApiAuthRobloxCallbackRouteImport } from './routes/api/auth/roblox/callback'
+import { Route as ApiAuthRobloxStartRouteImport } from './routes/api/auth/roblox/start'
+import { Route as ApiAuthRobloxTicketRouteImport } from './routes/api/auth/roblox/ticket'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -146,6 +150,11 @@ const ApiUserProfileRoute = ApiUserProfileRouteImport.update({
   path: '/api/user/profile',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AuthRobloxCompleteRoute = AuthRobloxCompleteRouteImport.update({
+  id: '/auth/roblox/complete',
+  path: '/auth/roblox/complete',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiAiMissionIndexRoute = ApiAiMissionIndexRouteImport.update({
   id: '/api/ai/mission/',
   path: '/api/ai/mission/',
@@ -164,6 +173,21 @@ const ApiAiMissionPlanRoute = ApiAiMissionPlanRouteImport.update({
 const ApiAiMissionPlansRoute = ApiAiMissionPlansRouteImport.update({
   id: '/api/ai/mission/plans',
   path: '/api/ai/mission/plans',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiAuthRobloxCallbackRoute = ApiAuthRobloxCallbackRouteImport.update({
+  id: '/api/auth/roblox/callback',
+  path: '/api/auth/roblox/callback',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiAuthRobloxStartRoute = ApiAuthRobloxStartRouteImport.update({
+  id: '/api/auth/roblox/start',
+  path: '/api/auth/roblox/start',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiAuthRobloxTicketRoute = ApiAuthRobloxTicketRouteImport.update({
+  id: '/api/auth/roblox/ticket',
+  path: '/api/auth/roblox/ticket',
   getParentRoute: () => rootRouteImport,
 } as any)
 
@@ -189,10 +213,14 @@ export interface FileRoutesByFullPath {
   '/api/user/account': typeof ApiUserAccountRoute
   '/api/user/preferences': typeof ApiUserPreferencesRoute
   '/api/user/profile': typeof ApiUserProfileRoute
+  '/auth/roblox/complete': typeof AuthRobloxCompleteRoute
   '/api/history/': typeof ApiHistoryIndexRoute
   '/api/ai/mission/export': typeof ApiAiMissionExportRoute
   '/api/ai/mission/plan': typeof ApiAiMissionPlanRoute
   '/api/ai/mission/plans': typeof ApiAiMissionPlansRoute
+  '/api/auth/roblox/callback': typeof ApiAuthRobloxCallbackRoute
+  '/api/auth/roblox/start': typeof ApiAuthRobloxStartRoute
+  '/api/auth/roblox/ticket': typeof ApiAuthRobloxTicketRoute
   '/api/ai/mission/': typeof ApiAiMissionIndexRoute
 }
 export interface FileRoutesByTo {
@@ -217,10 +245,14 @@ export interface FileRoutesByTo {
   '/api/user/account': typeof ApiUserAccountRoute
   '/api/user/preferences': typeof ApiUserPreferencesRoute
   '/api/user/profile': typeof ApiUserProfileRoute
+  '/auth/roblox/complete': typeof AuthRobloxCompleteRoute
   '/api/history': typeof ApiHistoryIndexRoute
   '/api/ai/mission/export': typeof ApiAiMissionExportRoute
   '/api/ai/mission/plan': typeof ApiAiMissionPlanRoute
   '/api/ai/mission/plans': typeof ApiAiMissionPlansRoute
+  '/api/auth/roblox/callback': typeof ApiAuthRobloxCallbackRoute
+  '/api/auth/roblox/start': typeof ApiAuthRobloxStartRoute
+  '/api/auth/roblox/ticket': typeof ApiAuthRobloxTicketRoute
   '/api/ai/mission': typeof ApiAiMissionIndexRoute
 }
 export interface FileRoutesById {
@@ -246,10 +278,14 @@ export interface FileRoutesById {
   '/api/user/account': typeof ApiUserAccountRoute
   '/api/user/preferences': typeof ApiUserPreferencesRoute
   '/api/user/profile': typeof ApiUserProfileRoute
+  '/auth/roblox/complete': typeof AuthRobloxCompleteRoute
   '/api/history/': typeof ApiHistoryIndexRoute
   '/api/ai/mission/export': typeof ApiAiMissionExportRoute
   '/api/ai/mission/plan': typeof ApiAiMissionPlanRoute
   '/api/ai/mission/plans': typeof ApiAiMissionPlansRoute
+  '/api/auth/roblox/callback': typeof ApiAuthRobloxCallbackRoute
+  '/api/auth/roblox/start': typeof ApiAuthRobloxStartRoute
+  '/api/auth/roblox/ticket': typeof ApiAuthRobloxTicketRoute
   '/api/ai/mission/': typeof ApiAiMissionIndexRoute
 }
 export interface FileRouteTypes {
@@ -276,10 +312,14 @@ export interface FileRouteTypes {
     | '/api/user/account'
     | '/api/user/preferences'
     | '/api/user/profile'
+    | '/auth/roblox/complete'
     | '/api/history/'
     | '/api/ai/mission/export'
     | '/api/ai/mission/plan'
     | '/api/ai/mission/plans'
+    | '/api/auth/roblox/callback'
+    | '/api/auth/roblox/start'
+    | '/api/auth/roblox/ticket'
     | '/api/ai/mission/'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -304,10 +344,14 @@ export interface FileRouteTypes {
     | '/api/user/account'
     | '/api/user/preferences'
     | '/api/user/profile'
+    | '/auth/roblox/complete'
     | '/api/history'
     | '/api/ai/mission/export'
     | '/api/ai/mission/plan'
     | '/api/ai/mission/plans'
+    | '/api/auth/roblox/callback'
+    | '/api/auth/roblox/start'
+    | '/api/auth/roblox/ticket'
     | '/api/ai/mission'
   id:
     | '__root__'
@@ -332,10 +376,14 @@ export interface FileRouteTypes {
     | '/api/user/account'
     | '/api/user/preferences'
     | '/api/user/profile'
+    | '/auth/roblox/complete'
     | '/api/history/'
     | '/api/ai/mission/export'
     | '/api/ai/mission/plan'
     | '/api/ai/mission/plans'
+    | '/api/auth/roblox/callback'
+    | '/api/auth/roblox/start'
+    | '/api/auth/roblox/ticket'
     | '/api/ai/mission/'
   fileRoutesById: FileRoutesById
 }
@@ -361,10 +409,14 @@ export interface RootRouteChildren {
   ApiUserAccountRoute: typeof ApiUserAccountRoute
   ApiUserPreferencesRoute: typeof ApiUserPreferencesRoute
   ApiUserProfileRoute: typeof ApiUserProfileRoute
+  AuthRobloxCompleteRoute: typeof AuthRobloxCompleteRoute
   ApiHistoryIndexRoute: typeof ApiHistoryIndexRoute
   ApiAiMissionExportRoute: typeof ApiAiMissionExportRoute
   ApiAiMissionPlanRoute: typeof ApiAiMissionPlanRoute
   ApiAiMissionPlansRoute: typeof ApiAiMissionPlansRoute
+  ApiAuthRobloxCallbackRoute: typeof ApiAuthRobloxCallbackRoute
+  ApiAuthRobloxStartRoute: typeof ApiAuthRobloxStartRoute
+  ApiAuthRobloxTicketRoute: typeof ApiAuthRobloxTicketRoute
   ApiAiMissionIndexRoute: typeof ApiAiMissionIndexRoute
 }
 
@@ -524,6 +576,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiUserProfileRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/auth/roblox/complete': {
+      id: '/auth/roblox/complete'
+      path: '/auth/roblox/complete'
+      fullPath: '/auth/roblox/complete'
+      preLoaderRoute: typeof AuthRobloxCompleteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/ai/mission/': {
       id: '/api/ai/mission/'
       path: '/api/ai/mission'
@@ -552,6 +611,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAiMissionPlansRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/auth/roblox/callback': {
+      id: '/api/auth/roblox/callback'
+      path: '/api/auth/roblox/callback'
+      fullPath: '/api/auth/roblox/callback'
+      preLoaderRoute: typeof ApiAuthRobloxCallbackRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/auth/roblox/start': {
+      id: '/api/auth/roblox/start'
+      path: '/api/auth/roblox/start'
+      fullPath: '/api/auth/roblox/start'
+      preLoaderRoute: typeof ApiAuthRobloxStartRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/auth/roblox/ticket': {
+      id: '/api/auth/roblox/ticket'
+      path: '/api/auth/roblox/ticket'
+      fullPath: '/api/auth/roblox/ticket'
+      preLoaderRoute: typeof ApiAuthRobloxTicketRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -577,10 +657,14 @@ const rootRouteChildren: RootRouteChildren = {
   ApiUserAccountRoute: ApiUserAccountRoute,
   ApiUserPreferencesRoute: ApiUserPreferencesRoute,
   ApiUserProfileRoute: ApiUserProfileRoute,
+  AuthRobloxCompleteRoute: AuthRobloxCompleteRoute,
   ApiHistoryIndexRoute: ApiHistoryIndexRoute,
   ApiAiMissionExportRoute: ApiAiMissionExportRoute,
   ApiAiMissionPlanRoute: ApiAiMissionPlanRoute,
   ApiAiMissionPlansRoute: ApiAiMissionPlansRoute,
+  ApiAuthRobloxCallbackRoute: ApiAuthRobloxCallbackRoute,
+  ApiAuthRobloxStartRoute: ApiAuthRobloxStartRoute,
+  ApiAuthRobloxTicketRoute: ApiAuthRobloxTicketRoute,
   ApiAiMissionIndexRoute: ApiAiMissionIndexRoute,
 }
 export const routeTree = rootRouteImport

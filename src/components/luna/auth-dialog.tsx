@@ -1,6 +1,7 @@
 import { SignIn } from "@clerk/tanstack-react-start";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { useLunaStore } from "@/hooks/use-luna-store";
+import { RobloxAuthButton } from "@/components/luna/roblox-auth-button";
 
 const CLERK_APPEARANCE = {
   variables: {
@@ -34,14 +35,17 @@ export function AuthDialog() {
       <DialogContent className="max-w-[520px] border-zinc-800 bg-zinc-900 p-0 text-zinc-100 sm:rounded-xl">
         <DialogTitle className="sr-only">Connexion à Luna AI</DialogTitle>
         <DialogDescription className="sr-only">
-          Connecte-toi ou crée ton compte Luna AI avec Clerk.
+          Connecte-toi ou crée ton compte Luna AI avec Roblox ou Clerk.
         </DialogDescription>
-        <SignIn
-          routing="hash"
-          signUpUrl="/sign-up"
-          fallbackRedirectUrl="/"
-          appearance={CLERK_APPEARANCE}
-        />
+        <div className="max-h-[88dvh] overflow-y-auto">
+          <RobloxAuthButton className="px-6 pt-6" divider />
+          <SignIn
+            routing="hash"
+            signUpUrl="/sign-up"
+            fallbackRedirectUrl="/"
+            appearance={CLERK_APPEARANCE}
+          />
+        </div>
       </DialogContent>
     </Dialog>
   );
