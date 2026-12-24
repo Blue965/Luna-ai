@@ -3,6 +3,7 @@
 @import "tw-animate-css";
 @import "./components/luna/desk.css";
 @import "./components/luna/site.css";
+@import "./components/luna/desktop/desktop.css";
 
 @custom-variant dark (&:is(.dark *));
 

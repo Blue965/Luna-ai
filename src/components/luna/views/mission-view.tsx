@@ -248,7 +248,17 @@ function AnswerFeedback() {
   );
 }
 
-export function MissionView({ onMenu }: { onMenu: () => void }) {
+export function MissionView({
+  onMenu,
+  desktop = false,
+  startFresh: startFreshProp = false,
+  onConversation,
+}: {
+  onMenu: () => void;
+  desktop?: boolean;
+  startFresh?: boolean;
+  onConversation?: (conversationId: string) => void;
+}) {
   const [missionId] = useState(() => useLunaStore.getState().missionId);
   const [trackingError, setTrackingError] = useState(false);
   const pollVersion = useRef(0);
@@ -256,7 +266,20 @@ export function MissionView({ onMenu }: { onMenu: () => void }) {
     pollVersion.current++;
   }, []);
   const mounted = useRef(false);
-  const [startFresh] = useState(() => !!useLunaStore.getState().missionSeed);
+  const [startFresh] = useState(
+    () => startFreshProp || !!useLunaStore.getState().missionSeed,
+  );
+  const onConversationRef = useRef(onConversation);
+  const notifiedConversationRef = useRef<string | null>(null);
+  useEffect(() => {
+    onConversationRef.current = onConversation;
+  }, [onConversation]);
+  const notifyConversation = useCallback((conversationId: string) => {
+    if (!conversationId || notifiedConversationRef.current === conversationId)
+      return;
+    notifiedConversationRef.current = conversationId;
+    onConversationRef.current?.(conversationId);
+  }, []);
   const user = useLunaStore((s) => s.user);
   const missionSeed = useLunaStore((s) => s.missionSeed);
   const setMissionSeed = useLunaStore((s) => s.setMissionSeed);
@@ -309,6 +332,7 @@ export function MissionView({ onMenu }: { onMenu: () => void }) {
   }, []);
 
   useEffect(() => {
+    if (entries.length === 0 && !busy) return;
     scrollToEnd(busy);
   }, [entries, busy, scrollToEnd]);
 
@@ -504,13 +528,14 @@ export function MissionView({ onMenu }: { onMenu: () => void }) {
     pollVersion.current++;
     if (mounted.current)
       useLunaStore.setState({ missionId: data.conversationId });
+    notifyConversation(data.conversationId);
     setLiveActivity((previous) => {
       const events = new Map(previous.map((event) => [event.id, event]));
       for (const item of data.activity)
         events.set(item.id, { ...events.get(item.id), ...item });
       return [...events.values()].slice(-30);
     });
-  }, []);
+  }, [notifyConversation]);
 
   const appendTurn = useCallback(
     (data: MissionChatResponse, streamId?: string) => {
@@ -552,6 +577,7 @@ export function MissionView({ onMenu }: { onMenu: () => void }) {
           conversationIdRef.current = event.conversationId;
           if (mounted.current)
             useLunaStore.setState({ missionId: event.conversationId });
+          notifyConversation(event.conversationId);
         } else if (event.type === "delta") {
           const text = event.text;
           setEntries((prev) =>
@@ -605,7 +631,7 @@ export function MissionView({ onMenu }: { onMenu: () => void }) {
       if (!result) throw new Error("Le flux de réponse s'est interrompu.");
       return result;
     },
-    [appendTurn],
+    [appendTurn, notifyConversation],
   );
 
   /* -------------------- Envoi d'un message -------------------- */
@@ -809,6 +835,7 @@ export function MissionView({ onMenu }: { onMenu: () => void }) {
 
   const resetConversation = () => {
     pollVersion.current++;
+    notifiedConversationRef.current = null;
     useLunaStore.setState({ missionId: null });
     setTrackingError(false);
     setInput("");
@@ -901,6 +928,7 @@ export function MissionView({ onMenu }: { onMenu: () => void }) {
   return (
     <>
       <MissionWorkspace
+        desktop={desktop}
         projectName={studioStatus?.placeName}
         projectId={studioStatus?.placeId || studioStatus?.placeName}
         connected={connected}

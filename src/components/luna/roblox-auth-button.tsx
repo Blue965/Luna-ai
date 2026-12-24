@@ -39,6 +39,15 @@ export function useRobloxOAuthConfigured(): boolean | null {
   return fetched;
 }
 
+export function rememberAuthReturn(returnTo?: string): void {
+  if (!returnTo || typeof window === "undefined") return;
+  try {
+    sessionStorage.setItem("luna-auth-return", returnTo);
+  } catch {
+    /* stockage indisponible : on garde la redirection par défaut */
+  }
+}
+
 /**
  * Bouton officiel « Continuer avec Roblox » (OAuth Authorization Code + PKCE).
  * Toujours visible ; si les identifiants OAuth manquent côté serveur, un
@@ -47,11 +56,15 @@ export function useRobloxOAuthConfigured(): boolean | null {
 export function RobloxAuthButton({
   className,
   divider = false,
+  dividerLabel = "ou avec ton email",
   label = "Continuer avec Roblox",
+  returnTo,
 }: {
   className?: string;
   divider?: boolean;
+  dividerLabel?: string;
   label?: string;
+  returnTo?: string;
 }) {
   const configured = useRobloxOAuthConfigured();
 
@@ -59,6 +72,7 @@ export function RobloxAuthButton({
     <div className={cn("w-full", className)}>
       <a
         href="/api/auth/roblox/start"
+        onClick={() => rememberAuthReturn(returnTo)}
         className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-zinc-300/10 bg-zinc-50 px-4 py-3 text-sm font-semibold text-zinc-950 shadow-sm transition-colors hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-900"
       >
         <Gamepad2 className="h-4 w-4" aria-hidden="true" />
@@ -74,7 +88,7 @@ export function RobloxAuthButton({
       {divider ? (
         <div className="flex items-center gap-3 py-4 text-[11px] font-medium uppercase tracking-wider text-zinc-500">
           <span className="h-px flex-1 bg-zinc-800" aria-hidden="true" />
-          ou avec ton email
+          {dividerLabel}
           <span className="h-px flex-1 bg-zinc-800" aria-hidden="true" />
         </div>
       ) : null}

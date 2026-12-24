@@ -1,13 +1,18 @@
-# Luna Desktop (v0.3.0 — chat Luna + pont MCP Studio complet)
+# Luna Desktop (v0.4.0 — expérience dédiée + pont MCP Studio)
 
-Application Windows **Rust + Tauri 2** qui ouvre le vrai site Luna dans une
-fenêtre native et le relie au serveur **MCP local de Roblox Studio**.
+Application Windows **Rust + Tauri 2** qui ouvre l'expérience dédiée
+**Luna Desktop** (`https://luna-studio-ai.vercel.app/desktop`) dans une fenêtre
+native et la relie au serveur **MCP local de Roblox Studio**.
 
 ## Ce que fait l'application
 
-- la fenêtre Tauri charge l'application Luna complète
-  (`https://luna-studio-ai.vercel.app`) : chat, agent, plans, modèles,
-  historique et compte Luna existant ;
+- la fenêtre Tauri charge l'expérience dédiée `https://luna-studio-ai.vercel.app/desktop` :
+  sidebar type Claude Desktop (nouvelle conversation, historique groupé par
+  date, suppression), chat Luna, créations, atelier, clinique et paramètres,
+  dans le thème Luna sombre violet/cyan ;
+- comme la page reste servie par le site Luna, elle partage le même compte
+  Clerk et la même session que le web : connexion Clerk (Google, Discord,
+  e-mail) ou bouton officiel **Continuer avec Roblox** (OAuth + PKCE) ;
 - un widget **Luna Desktop** en bas à droite lance le pont `StudioMCP` local de
   Roblox Studio et le connecte à la session Luna de l'utilisateur ;
 - le pont desktop joue le rôle d'un transport plugin : il envoie le heartbeat
@@ -28,9 +33,9 @@ fenêtre native et le relie au serveur **MCP local de Roblox Studio**.
   `https://luna-studio-ai.vercel.app/*`, avec les commandes locales
   `app_info`, `studio_probe` et `studio_call_tool`.
 
-La connexion au compte se fait via la fenêtre Clerk intégrée (Google, Discord
-ou e-mail/mot de passe), comme sur le site. La session est ensuite conservée par
-WebView2.
+La connexion au compte se fait directement dans l'écran d'accueil de Luna
+Desktop : bouton Roblox ou formulaire Clerk intégré. La session est ensuite
+conservée par WebView2.
 
 ## Prérequis
 
@@ -46,7 +51,7 @@ Windows (macOS est prévu dans le code de résolution du lanceur).
 
 Version compilée Windows (GitHub Releases) :
 
-<https://github.com/Blue965/Luna-ai/releases/download/desktop-v0.3.0/Luna-Desktop-0.3.0-windows-x64.exe>
+<https://github.com/Blue965/Luna-ai/releases/download/desktop-v0.4.0/Luna-Desktop-0.4.0-windows-x64.exe>
 
 Depuis la racine du dépôt :
 
@@ -94,7 +99,7 @@ desktop/
 ├── src-tauri/
 │   ├── Cargo.toml
 │   ├── build.rs            # manifeste ACL app_info / studio_probe / studio_call_tool
-│   ├── tauri.conf.json     # fenêtre Tauri pointant vers l'app Luna
+│   ├── tauri.conf.json     # fenêtre Tauri pointant vers /desktop
 │   ├── capabilities/default.json # origine Luna distante + permissions
 │   ├── examples/probe.rs   # test CLI du pont MCP
 │   └── src/

@@ -1,8 +1,19 @@
 import { useClerk, useSignIn } from "@clerk/tanstack-react-start";
 import { Gamepad2, Loader2, ShieldCheck, TriangleAlert } from "lucide-react";
-import { Link, createFileRoute } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { LunaLogo } from "@/components/luna/logo";
+
+function authReturnPath(): string {
+  if (typeof window === "undefined") return "/";
+  try {
+    const stored = sessionStorage.getItem("luna-auth-return");
+    if (stored && stored.startsWith("/") && !stored.startsWith("//")) return stored;
+  } catch {
+    /* stockage indisponible */
+  }
+  return "/";
+}
 
 const ERROR_MESSAGES: Record<string, string> = {
   denied:
@@ -54,6 +65,7 @@ export const Route = createFileRoute("/auth/roblox/complete")({
 
 function RobloxOAuthCompletePage() {
   const search = Route.useSearch();
+  const [returnTo] = useState(authReturnPath);
   const initialError = typeof search.error === "string" ? search.error : null;
   const [errorCode, setErrorCode] = useState<string | null>(initialError);
   const [phase, setPhase] = useState<"loading" | "redirecting" | "error">(
@@ -106,7 +118,7 @@ function RobloxOAuthCompletePage() {
         const finalizeResult = await signIn.finalize({
           navigate: ({ decorateUrl }) => {
             navigated = true;
-            window.location.replace(decorateUrl("/"));
+            window.location.replace(decorateUrl(returnTo));
           },
         });
         if (finalizeResult.error) {
@@ -118,7 +130,7 @@ function RobloxOAuthCompletePage() {
           setPhase("error");
           return;
         }
-        if (!navigated) window.location.replace("/");
+        if (!navigated) window.location.replace(returnTo);
       } catch (error) {
         console.error(
           "[roblox-oauth] finalisation impossible :",
@@ -128,7 +140,7 @@ function RobloxOAuthCompletePage() {
         setPhase("error");
       }
     })();
-  }, [clerk.loaded, initialError, signIn]);
+  }, [clerk.loaded, initialError, returnTo, signIn]);
 
   const isError = phase === "error";
 
@@ -165,12 +177,12 @@ function RobloxOAuthCompletePage() {
                 <Gamepad2 className="h-4 w-4" aria-hidden="true" />
                 Réessayer avec Roblox
               </a>
-              <Link
-                to="/"
+              <a
+                href={returnTo}
                 className="inline-flex w-full items-center justify-center rounded-xl border border-zinc-700 bg-zinc-950/60 px-4 py-2.5 text-sm font-medium text-zinc-300 transition-colors hover:bg-zinc-800 hover:text-zinc-100"
               >
-                Retour à Luna
-              </Link>
+                {returnTo === "/desktop" ? "Retour à Luna Desktop" : "Retour à Luna"}
+              </a>
             </div>
           </div>
         ) : (

@@ -22,6 +22,7 @@ import {
   MessageSquarePlus,
   MonitorPlay,
   Package,
+  PanelRight,
   Plus,
   Sparkles,
 } from "lucide-react";
@@ -44,6 +45,7 @@ export type WorkspaceRailTab = "plans" | "exports" | "studio" | "journal";
 type MobileView = "chat" | WorkspaceRailTab;
 
 interface MissionWorkspaceProps {
+  desktop?: boolean;
   projectName?: string | null;
   projectId?: string | number | null;
   connected: boolean;
@@ -87,6 +89,7 @@ async function readStudio(action: "hierarchy" | "script", chemin?: string) {
 }
 
 export function MissionWorkspace({
+  desktop = false,
   projectName,
   projectId,
   connected,
@@ -108,6 +111,7 @@ export function MissionWorkspace({
 }: MissionWorkspaceProps) {
   const userId = useLunaStore((s) => s.user?.id);
   const [tab, setTab] = useState<WorkspaceRailTab>("plans");
+  const [railOpen, setRailOpen] = useState(!desktop);
   const [mobileView, setMobileView] = useState<MobileView>("chat");
   const [selectedId, setSelectedId] = useState("");
   const [showCode, setShowCode] = useState(false);
@@ -181,16 +185,21 @@ export function MissionWorkspace({
   };
 
   return (
-    <div className="mw">
+    <div
+      className={`mw${desktop ? " is-desktop" : ""}`}
+      data-rail={desktop ? (railOpen ? "open" : "closed") : "open"}
+    >
       <header className="mw-top">
-        <button
-          type="button"
-          className="mw-menu"
-          onClick={onMenu}
-          aria-label="Ouvrir la navigation"
-        >
-          <Menu size={19} />
-        </button>
+        {desktop ? null : (
+          <button
+            type="button"
+            className="mw-menu"
+            onClick={onMenu}
+            aria-label="Ouvrir la navigation"
+          >
+            <Menu size={19} />
+          </button>
+        )}
 
         <div className="mw-title">
           <span className="mw-title-mark">
@@ -240,16 +249,31 @@ export function MissionWorkspace({
           </span>
         </button>
 
-        <button
-          type="button"
-          className="mw-new"
-          onClick={onReset}
-          disabled={resetDisabled}
-          aria-label="Nouvelle mission"
-        >
-          <Plus size={15} />
-          <span>Nouvelle mission</span>
-        </button>
+        {desktop ? (
+          <button
+            type="button"
+            className="mw-rail-toggle"
+            data-active={railOpen}
+            aria-pressed={railOpen}
+            onClick={() => setRailOpen((open) => !open)}
+            title={railOpen ? "Masquer le pilotage" : "Afficher le pilotage"}
+          >
+            <PanelRight size={15} />
+            <span>Pilotage</span>
+            {plansCount ? <small>{plansCount}</small> : null}
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="mw-new"
+            onClick={onReset}
+            disabled={resetDisabled}
+            aria-label="Nouvelle mission"
+          >
+            <Plus size={15} />
+            <span>Nouvelle mission</span>
+          </button>
+        )}
       </header>
 
       <nav className="mw-mobile-tabs" aria-label="Navigation de la mission">
@@ -285,6 +309,7 @@ export function MissionWorkspace({
           {children}
         </section>
 
+        {desktop && !railOpen ? null : (
         <aside className="mw-rail" aria-label="Pilotage et contexte">
           <div className="mw-rail-top">
             <div className="mw-rail-heading">
@@ -456,6 +481,7 @@ export function MissionWorkspace({
             ) : null}
           </div>
         </aside>
+        )}
       </div>
     </div>
   );
