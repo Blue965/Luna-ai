@@ -7,7 +7,12 @@ interface ActivityContext {
 }
 
 /** Persiste le début d'un outil avant son exécution pour le polling du chat. */
-export async function startMissionActivity(ctx: ActivityContext, tool: string, label: string): Promise<string> {
+export async function startMissionActivity(
+  ctx: ActivityContext,
+  tool: string,
+  label: string,
+  detail?: string,
+): Promise<string> {
   const fallbackId = `act-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   try {
     const { data, error } = await supabaseAdmin.from("mission_activities").insert({
@@ -15,6 +20,7 @@ export async function startMissionActivity(ctx: ActivityContext, tool: string, l
     user_id: ctx.userId,
     tool: tool.slice(0, 80),
     label: label.slice(0, 180),
+    detail: detail?.slice(0, 600) ?? null,
     status: "running",
   }).select("id").single();
     return error || !data ? fallbackId : data.id;

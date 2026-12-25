@@ -17,7 +17,7 @@ import {
 } from "@/server/studio-bridge";
 import { attachGameIcons, formatCompactNumber, listUserPublicGames, resolveRobloxUser } from "@/server/roblox-games";
 import type { MissionActivity, PlanStep, PlanStepStatus } from "@/lib/types";
-import { createObjectsSchema, executeLuauSchema, insertScriptsSchema, multiEditSchema, readScriptSchema, MUTATING_STUDIO_TOOLS } from "@/lib/studio-tool-validation";
+import { auditPlaceSchema, createObjectsSchema, executeLuauSchema, insertScriptsSchema, inspectInstanceSchema, multiEditSchema, readScriptSchema, searchInstancesSchema, MUTATING_STUDIO_TOOLS } from "@/lib/studio-tool-validation";
 import { finishMissionActivity, startMissionActivity } from "@/server/mission-activities";
 import { gameExportSpecSchema } from "@/lib/game-export";
 import { createGameExport } from "@/server/game-exports";
@@ -45,10 +45,71 @@ function truncate(text: string, max: number): string {
   return text.slice(0, max - 1) + "…";
 }
 
+function truncateList(items: string[], max = 3): string {
+  if (items.length === 0) return "";
+  const head = items.slice(0, max).join(", ");
+  return items.length > max ? `${head} +${items.length - max}` : head;
+}
+
+function extractPaths(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((item) => {
+      if (typeof item === "string") return item;
+      if (!item || typeof item !== "object") return "";
+      const record = item as { chemin?: unknown; nom?: unknown };
+      const chemin = typeof record.chemin === "string" ? record.chemin : "";
+      const nom = typeof record.nom === "string" ? record.nom : "";
+      if (!chemin) return "";
+      return nom ? `${chemin}/${nom}` : chemin;
+    })
+    .filter(Boolean);
+}
+
 function runningLabel(tool: string, args: Record<string, unknown>): string {
+  const path = typeof args.chemin === "string" ? args.chemin.trim() : "";
+  const nom = typeof args.nom === "string" ? args.nom.trim() : "";
   if (tool === "studio_inserer_scripts") {
-    const count = Array.isArray(args.scripts) ? args.scripts.length : 0;
-    return `Insertion groupée de ${count || "plusieurs"} script(s) dans Studio…`;
+    const scripts = Array.isArray(args.scripts) ? args.scripts : [];
+    const names = extractPaths(scripts).map((entry) => entry.split("/").pop() ?? entry);
+    return `Insertion groupée de ${scripts.length || "plusieurs"} script(s)${names.length ? ` : ${truncateList(names, 4)}` : ""}…`;
+  }
+  if (tool === "studio_multi_edit") {
+    const edits = Array.isArray(args.edits) ? args.edits : [];
+    const paths = extractPaths(edits);
+    return `Multi-edit de ${edits.length || "plusieurs"} script(s)${paths.length ? ` : ${truncateList(paths, 2)}` : ""}…`;
+  }
+  if (tool === "studio_inserer_script") {
+    return `Insertion du script${nom ? ` « ${truncate(nom, 40)} »` : ""} dans Studio…`;
+  }
+  if (tool === "studio_lire_script") {
+    return path ? `Lecture de ${truncate(path, 70)}…` : "Lecture du script dans Studio…";
+  }
+  if (tool === "studio_inspecter") {
+    return path ? `Inspection de ${truncate(path, 70)}…` : "Inspection de l’instance dans Studio…";
+  }
+  if (tool === "studio_rechercher") {
+    const query = typeof args.requete === "string" ? args.requete.trim() : "";
+    const classe = typeof args.classe === "string" ? args.classe.trim() : "";
+    const target = query || classe || (typeof args.racine === "string" ? args.racine : "");
+    return `Recherche d’instances${target ? ` « ${truncate(target, 50)} »` : ""} dans Studio…`;
+  }
+  if (tool === "studio_creer_objets") {
+    const count = Array.isArray(args.objets) ? args.objets.length : 0;
+    const dossier = typeof args.dossier === "string" ? args.dossier.trim() : "";
+    return `Création de ${count || "plusieurs"} objet(s) 3D${dossier ? ` dans ${truncate(dossier, 50)}` : ""}…`;
+  }
+  if (tool === "studio_execute_luau") {
+    const description = typeof args.description === "string" ? args.description.trim() : "";
+    return description
+      ? `Exécution Luau à confirmer : ${truncate(description, 60)}…`
+      : "En attente de la confirmation dans Studio…";
+  }
+  if (tool === "creer_fichier_jeu") {
+    const titre = typeof args.titre === "string" ? args.titre.trim() : "";
+    return titre
+      ? `Création du jeu « ${truncate(titre, 50)} » (.rbxlx)…`
+      : "Création du fichier de jeu .rbxlx…";
   }
   const labels: Record<string, string> = {
     lister_jeux_roblox: "Recherche des jeux Roblox…",
@@ -56,19 +117,79 @@ function runningLabel(tool: string, args: Record<string, unknown>): string {
     studio_playtest: "Commande de playtest envoyée à Studio…",
     studio_logs: "Lecture de la console Studio…",
     studio_arborescence: "Lecture de l’arborescence Studio…",
-    studio_inserer_script: "Insertion du script dans Studio…",
-    studio_lire_script: "Lecture du script dans Studio…",
     studio_selection: "Lecture de la sélection Studio…",
-    studio_multi_edit: "Multi-edit en cours dans Studio…",
-    studio_creer_objets: "Création groupée d’objets 3D dans Studio…",
-    studio_execute_luau: "En attente de la confirmation dans Studio…",
+    studio_audit: "Audit du lieu ouvert dans Studio…",
     propose_plan: "Création du plan d’action…",
     poser_questions: "Préparation des questions…",
     maj_etape: "Mise à jour du plan…",
     terminer_plan: "Clôture du plan…",
-    creer_fichier_jeu: "Création du fichier de jeu .rbxlx…",
   };
   return labels[tool] ?? `Exécution de ${tool.slice(0, 50)}…`;
+}
+
+/** Détail ciblé affiché en direct sous le libellé (chemins, lots, requêtes). */
+function runningDetail(tool: string, args: Record<string, unknown>): string | undefined {
+  const path = typeof args.chemin === "string" ? args.chemin.trim() : "";
+  if (tool === "studio_inserer_scripts") {
+    const paths = extractPaths(args.scripts);
+    if (paths.length > 0) return truncate(paths.join(" · "), 240);
+  }
+  if (tool === "studio_multi_edit") {
+    const paths = extractPaths(args.edits);
+    if (paths.length > 0) return truncate(paths.join(" · "), 240);
+  }
+  if (tool === "studio_inserer_script") {
+    const nom = typeof args.nom === "string" ? args.nom.trim() : "";
+    const type = typeof args.type === "string" ? args.type : "Script";
+    if (path || nom) return `${path}/${nom} (${type})`.replace(/^\/+/, "");
+  }
+  if (tool === "studio_creer_objets") {
+    const objets = Array.isArray(args.objets) ? args.objets : [];
+    const classes = new Map<string, number>();
+    for (const objet of objets) {
+      if (!objet || typeof objet !== "object") continue;
+      const classe = typeof (objet as { classe?: unknown }).classe === "string" ? (objet as { classe: string }).classe : "Part";
+      classes.set(classe, (classes.get(classe) ?? 0) + 1);
+    }
+    const summary = [...classes.entries()].map(([classe, count]) => `${classe}×${count}`).join(", ");
+    const dossier = typeof args.dossier === "string" ? args.dossier : "";
+    return [dossier, summary].filter(Boolean).join(" · ") || undefined;
+  }
+  if (tool === "studio_execute_luau") {
+    const code = typeof args.code === "string" ? args.code : "";
+    const lines = code ? code.split("\n").length : 0;
+    return lines > 0 ? `Code soumis à ta confirmation locale (${lines} ligne${lines > 1 ? "s" : ""})` : undefined;
+  }
+  if (tool === "studio_rechercher") {
+    const parts: string[] = [];
+    if (typeof args.requete === "string" && args.requete.trim()) parts.push(`texte « ${args.requete.trim()} »`);
+    if (typeof args.classe === "string" && args.classe.trim()) parts.push(`classe ${args.classe.trim()}`);
+    if (typeof args.service === "string" && args.service.trim()) parts.push(`service ${args.service.trim()}`);
+    if (typeof args.racine === "string" && args.racine.trim()) parts.push(`racine ${args.racine.trim()}`);
+    if (args.scriptsSeulement === true) parts.push("scripts uniquement");
+    if (parts.length > 0) return truncate(parts.join(" · "), 240);
+  }
+  if (tool === "studio_inspecter" && path) return `Lecture des propriétés de ${path}`;
+  if (tool === "studio_lire_script" && path) return path;
+  if (tool === "studio_logs") {
+    const nombre = typeof args.nombre === "number" ? args.nombre : 20;
+    return `${Math.min(Math.max(1, nombre), 60)} dernières lignes`;
+  }
+  if (tool === "studio_playtest") {
+    return args.action === "arreter" ? "Arrêt du test en cours" : "Démarrage du test puis lecture de la console";
+  }
+  if (tool === "creer_fichier_jeu") {
+    const titre = typeof args.titre === "string" ? args.titre.trim() : "";
+    const scripts = Array.isArray(args.scripts) ? args.scripts.length : 0;
+    const parts = Array.isArray(args.parts) ? args.parts.length : 0;
+    return [titre, scripts ? `${scripts} scripts` : "", parts ? `${parts} éléments` : ""].filter(Boolean).join(" · ") || undefined;
+  }
+  if (tool === "maj_etape") {
+    const index = typeof args.index === "number" ? args.index : 0;
+    const statut = typeof args.statut === "string" ? args.statut : "";
+    if (index > 0) return `Étape ${index} → ${statut}`;
+  }
+  return undefined;
 }
 
 /* ------------------------------------------------------------------ */
@@ -127,13 +248,17 @@ async function toolListerJeux(args: Record<string, unknown>): Promise<ToolOutcom
 async function toolStudioLogs(args: Record<string, unknown>, connectionId: string): Promise<ToolOutcome> {
   const nombre = typeof args.nombre === "number" && args.nombre > 0 ? Math.min(args.nombre, 60) : 20;
   const logs = await getRecentLogs(connectionId, nombre);
+  const errors = logs.filter((l) => l.level === "Error");
+  const warnings = logs.filter((l) => l.level === "Warning");
   const text = logs
     .map((l) => `[${l.level}] ${l.source ? l.source + " : " : ""}${truncate(l.message, 300)}`)
     .join("\n");
+  const summary = `${logs.length} ligne(s)${errors.length ? ` · ${errors.length} erreur(s)` : ""}${warnings.length ? ` · ${warnings.length} avertissement(s)` : ""}`;
+  const firstSignal = errors[0] ?? warnings[0];
   return {
     ok: true,
-    label: `Lecture de la console Studio (${logs.length} lignes)`,
-    detail: text ? truncate(text, 160) : "Console vide.",
+    label: `Lecture de la console Studio (${summary})`,
+    detail: firstSignal ? `${summary} : ${truncate(firstSignal.message, 140)}` : text ? summary : "Console vide.",
     data: { lignes: logs, texte: text || "(console vide)" },
   };
 }
@@ -196,11 +321,162 @@ async function toolStudioArborescence(connectionId: string): Promise<ToolOutcome
     return { ok: false, label: "Lecture de l'arborescence", detail, isError: true, data: { succes: false } };
   }
   const result = (outcome.result ?? {}) as { arbre?: string; lieu?: string };
+  const lines = result.arbre ? result.arbre.split("\n").filter((line) => line.trim().length > 0).length : 0;
   return {
     ok: true,
     label: `Arborescence du lieu ${result.lieu ?? "ouvert"}`,
-    detail: result.arbre ? truncate(result.arbre.split("\n")[0], 140) : "Arborescence vide.",
+    detail: lines > 0 ? `${lines} entrée(s) dans l’arborescence · ${result.lieu ?? "lieu ouvert"}` : "Arborescence vide.",
     data: { arbre: result.arbre ?? "", lieu: result.lieu ?? null },
+  };
+}
+
+function pluginFailure(outcome: { error?: string }): string {
+  return outcome.error === "timeout"
+    ? "Le plugin n'a pas répondu (vérifie qu'il est connecté et à jour dans Studio)."
+    : outcome.error ?? "Échec inconnu.";
+}
+
+async function toolStudioRechercher(
+  args: Record<string, unknown>,
+  connectionId: string,
+): Promise<ToolOutcome> {
+  const parsed = searchInstancesSchema.safeParse(args);
+  if (!parsed.success) {
+    const detail = parsed.error.issues[0]?.message ?? "Recherche invalide.";
+    return { ok: false, isError: true, label: "Recherche d’instances refusée", detail, data: { succes: false, erreur: detail } };
+  }
+  const outcome = await enqueueCommand(connectionId, "search_instances", parsed.data, 25_000);
+  if (!outcome.ok) {
+    const detail = pluginFailure(outcome);
+    return { ok: false, isError: true, label: "Recherche d’instances dans Studio", detail, data: { succes: false, erreur: detail } };
+  }
+  const result = (outcome.result ?? {}) as {
+    succes?: boolean;
+    erreur?: string;
+    total?: number;
+    tronque?: boolean;
+    resultats?: Array<{ chemin?: string; nom?: string; classe?: string; parent?: string | null; enfants?: number }>;
+  };
+  if (result.succes === false) {
+    const detail = result.erreur ?? "Recherche refusée par le plugin.";
+    return { ok: false, isError: true, label: "Recherche d’instances dans Studio", detail, data: { succes: false, erreur: detail } };
+  }
+  const results = Array.isArray(result.resultats) ? result.resultats.slice(0, 60) : [];
+  const detail =
+    results.length === 0
+      ? "Aucune instance trouvée avec ces critères."
+      : `${results.length} résultat(s) : ${results
+          .slice(0, 3)
+          .map((item) => `${item.nom ?? "?"} [${item.classe ?? "?"}]`)
+          .join(", ")}${results.length > 3 ? "…" : ""}`;
+  return {
+    ok: true,
+    label: `Recherche d’instances (${results.length} résultat${results.length > 1 ? "s" : ""})`,
+    detail: truncate(detail, 180),
+    data: {
+      succes: true,
+      total: result.total ?? results.length,
+      tronque: result.tronque === true,
+      resultats: results,
+      ...(results.length >= 60 ? { note: "Résultats limités : affine la requête ou utilise racine/service." } : {}),
+    },
+  };
+}
+
+async function toolStudioInspecter(
+  args: Record<string, unknown>,
+  connectionId: string,
+): Promise<ToolOutcome> {
+  const parsed = inspectInstanceSchema.safeParse(args);
+  if (!parsed.success) {
+    const detail = parsed.error.issues[0]?.message ?? "Chemin invalide.";
+    return { ok: false, isError: true, label: "Inspection Studio refusée", detail, data: { succes: false, erreur: detail } };
+  }
+  const outcome = await enqueueCommand(connectionId, "inspect_instance", parsed.data, 25_000);
+  if (!outcome.ok) {
+    const detail = pluginFailure(outcome);
+    return { ok: false, isError: true, label: "Inspection dans Studio", detail, data: { succes: false, erreur: detail } };
+  }
+  const result = (outcome.result ?? {}) as {
+    succes?: boolean;
+    erreur?: string;
+    instance?: {
+      chemin?: string;
+      nom?: string;
+      classe?: string;
+      parent?: string;
+      nbEnfants?: number;
+      enfants?: string[];
+      tags?: string[];
+      attributs?: Record<string, unknown>;
+      proprietes?: Record<string, unknown>;
+    };
+  };
+  if (result.succes === false || !result.instance) {
+    const detail = result.erreur ?? "Instance introuvable.";
+    return { ok: false, isError: true, label: "Inspection dans Studio", detail, data: { succes: false, erreur: detail } };
+  }
+  const instance = result.instance;
+  const detailParts = [instance.chemin ?? parsed.data.chemin, instance.classe ?? ""];
+  if (typeof instance.nbEnfants === "number") detailParts.push(`${instance.nbEnfants} enfant(s)`);
+  const detail = truncate(detailParts.filter(Boolean).join(" · "), 180);
+  return {
+    ok: true,
+    label: `Inspection de ${truncate(instance.nom ?? parsed.data.chemin, 60)}`,
+    detail,
+    data: { succes: true, instance },
+  };
+}
+
+async function toolStudioAudit(
+  args: Record<string, unknown>,
+  connectionId: string,
+): Promise<ToolOutcome> {
+  const parsed = auditPlaceSchema.safeParse(args ?? {});
+  if (!parsed.success) {
+    const detail = parsed.error.issues[0]?.message ?? "Arguments invalides.";
+    return { ok: false, isError: true, label: "Audit du lieu refusé", detail, data: { succes: false, erreur: detail } };
+  }
+  const outcome = await enqueueCommand(connectionId, "audit_place", {}, 30_000);
+  if (!outcome.ok) {
+    const detail = pluginFailure(outcome);
+    return { ok: false, isError: true, label: "Audit du lieu dans Studio", detail, data: { succes: false, erreur: detail } };
+  }
+  const result = (outcome.result ?? {}) as {
+    succes?: boolean;
+    erreur?: string;
+    lieu?: string;
+    placeId?: number;
+    stats?: Record<string, unknown>;
+    classes?: unknown[];
+    scripts?: unknown[];
+    remotes?: string[];
+    avertissements?: string[];
+    analyses?: number;
+  };
+  if (result.succes === false) {
+    const detail = result.erreur ?? "Audit refusé par le plugin.";
+    return { ok: false, isError: true, label: "Audit du lieu dans Studio", detail, data: { succes: false, erreur: detail } };
+  }
+  const stats = result.stats ?? {};
+  const warnings = Array.isArray(result.avertissements) ? result.avertissements : [];
+  const detail = `${Number(stats.instances ?? 0)} instances · ${Number(stats.scripts ?? 0)} scripts · ${Number(stats.parties ?? 0)} parties · ${warnings.length} alerte(s)`;
+  return {
+    ok: true,
+    label: `Audit du lieu « ${truncate(result.lieu ?? "ouvert", 50)} »`,
+    detail,
+    data: {
+      succes: true,
+      lieu: result.lieu ?? null,
+      placeId: result.placeId ?? null,
+      stats,
+      classes: result.classes ?? [],
+      scripts: result.scripts ?? [],
+      remotes: result.remotes ?? [],
+      avertissements: warnings,
+      consigne:
+        "Ces mesures viennent du lieu réel. Appuie ton diagnostic sur ces chiffres et ces chemins ; ne prétends pas avoir observé autre chose.",
+    },
   };
 }
 
@@ -223,7 +499,7 @@ async function toolStudioInserer(args: Record<string, unknown>, connectionId: st
     return { ok: false, label: `Insertion de ${nom}`, detail, isError: true, data: { succes: false, erreur: detail } };
   }
   const result = (outcome.result ?? {}) as { message?: string; chemin?: string };
-  return { ok: true, label: `${type} « ${nom} » inséré dans Studio`, detail: result.chemin ?? chemin, data: { succes: true, ...result } };
+  return { ok: true, label: `${type} « ${nom} » inséré dans Studio`, detail: `${result.chemin ?? `${chemin}/${nom}`} (${type})`, data: { succes: true, ...result } };
 }
 
 async function toolCreerFichierJeu(args: Record<string, unknown>, ctx: ToolContext): Promise<ToolOutcome> {
@@ -459,7 +735,7 @@ export async function executeMissionTool(
     return { outcome: rejected, activity: { id: crypto.randomUUID(), tool, label: rejected.label, detail: rejected.detail, status: "error" } };
   }
 
-  const activityId = await startMissionActivity(ctx, tool, runningLabel(tool, args));
+  const activityId = await startMissionActivity(ctx, tool, runningLabel(tool, args), runningDetail(tool, args));
   try {
     switch (tool) {
     case "lister_jeux_roblox":
@@ -524,10 +800,37 @@ export async function executeMissionTool(
         } else {
           const command = tool === "studio_multi_edit" ? "multi_edit" : tool === "studio_execute_luau" ? "execute_luau" : tool === "studio_creer_objets" ? "create_objects" : tool === "studio_selection" ? "get_selection" : "read_script";
           const label = tool === "studio_multi_edit" ? "Multi-edit Studio" : tool === "studio_execute_luau" ? "Exécution Luau confirmée dans Studio" : tool === "studio_creer_objets" ? "Création d’objets 3D" : tool === "studio_selection" ? "Sélection Studio" : "Lecture du script Studio";
-          const result = await enqueueCommand(connection.id, command, parsed.data, tool === "studio_execute_luau" ? 90_000 : 25_000);
-          outcome = result.ok
-            ? { ok: true, label, data: result.result, detail: "Commande confirmée par le plugin." }
-            : { ok: false, isError: true, label, detail: result.error ?? "Commande refusée.", data: { succes: false, erreur: result.error ?? "Commande refusée ou plugin ancien : retélécharge LunaStudio.lua." } };
+          const parsedData = parsed.data as Record<string, unknown>;
+          const result = await enqueueCommand(connection.id, command, parsedData, tool === "studio_execute_luau" ? 90_000 : 25_000);
+          if (!result.ok) {
+            outcome = { ok: false, isError: true, label, detail: result.error ?? "Commande refusée.", data: { succes: false, erreur: result.error ?? "Commande refusée ou plugin ancien : retélécharge LunaStudio.lua." } };
+          } else {
+            const data = result.result && typeof result.result === "object" ? (result.result as Record<string, unknown>) : null;
+            const paths = extractPaths(data?.chemins);
+            let detail = "Commande confirmée par le plugin.";
+            if (tool === "studio_multi_edit") {
+              detail = paths.length > 0 ? `Scripts modifiés : ${truncate(paths.join(" · "), 200)}` : "Multi-edit confirmé par le plugin.";
+            } else if (tool === "studio_creer_objets") {
+              const created = paths.length > 0 ? paths : extractPaths(parsedData.objets);
+              detail = `${created.length} objet(s) créé(s)${created.length > 0 ? ` : ${truncate(created.slice(0, 4).join(", "), 160)}` : ""}`;
+            } else if (tool === "studio_lire_script") {
+              const code = typeof data?.code === "string" ? data.code : "";
+              const lines = code ? code.split("\n").length : 0;
+              detail = `${String(parsedData.chemin ?? "")} · ${lines} ligne(s)`;
+            } else if (tool === "studio_selection") {
+              const selection = Array.isArray(data?.selection) ? data.selection : [];
+              const selectionPaths = selection
+                .map((item) => (item && typeof item === "object" && typeof (item as { chemin?: unknown }).chemin === "string" ? (item as { chemin: string }).chemin : ""))
+                .filter(Boolean);
+              detail = selectionPaths.length > 0
+                ? `${selectionPaths.length} objet(s) sélectionné(s) : ${truncate(selectionPaths.join(", "), 180)}`
+                : "Aucun objet sélectionné dans Studio.";
+            } else if (tool === "studio_execute_luau") {
+              const message = typeof data?.message === "string" ? data.message : "";
+              detail = message || "Luau exécuté après confirmation locale.";
+            }
+            outcome = { ok: true, label, data: result.result, detail };
+          }
         }
       } else if (tool === "studio_inserer_script") {
         outcome = await toolStudioInserer(args, connection.id);
@@ -538,9 +841,17 @@ export async function executeMissionTool(
           outcome = { ok: false, isError: true, label: "Insertion groupée refusée", detail, data: { succes: false, erreur: detail } };
         } else {
           const result = await enqueueCommand(connection.id, "insert_scripts", parsed.data, 45_000);
-          const inserted = result.ok && result.result && typeof result.result === "object" && "chemins" in result.result && Array.isArray(result.result.chemins) ? result.result.chemins.length : 0;
+          const insertedPaths = result.ok && result.result && typeof result.result === "object" && "chemins" in result.result && Array.isArray(result.result.chemins) ? (result.result.chemins as unknown[]).map(String) : [];
+          const inserted = insertedPaths.length;
           outcome = result.ok
-            ? { ok: true, label: `${inserted || parsed.data.scripts.length} scripts insérés en un lot`, detail: "Un seul lot Undo a été créé dans Studio.", data: result.result }
+            ? {
+                ok: true,
+                label: `${inserted || parsed.data.scripts.length} scripts insérés en un lot`,
+                detail: insertedPaths.length > 0
+                  ? truncate(insertedPaths.join(" · "), 220)
+                  : "Un seul lot Undo a été créé dans Studio.",
+                data: result.result,
+              }
             : { ok: false, isError: true, label: "Échec de l’insertion groupée", detail: result.error ?? "Lot refusé par Studio.", data: { succes: false, erreur: result.error ?? "Plugin ancien : retélécharge LunaStudio.lua." } };
         }
       } else if (tool === "studio_playtest") {
@@ -549,6 +860,36 @@ export async function executeMissionTool(
         outcome = await toolStudioLogs(args, connection.id);
       } else {
         outcome = await toolStudioArborescence(connection.id);
+      }
+      break;
+    }
+    case "studio_rechercher":
+    case "studio_inspecter":
+    case "studio_audit": {
+      const connection = await getAliveForUser(ctx.userId);
+      if (!connection) {
+        outcome = {
+          ok: false,
+          isError: true,
+          label:
+            tool === "studio_rechercher"
+              ? "Recherche dans Studio"
+              : tool === "studio_inspecter"
+                ? "Inspection Studio"
+                : "Audit du lieu",
+          detail: "Plugin Roblox Studio non connecté.",
+          data: {
+            succes: false,
+            erreur:
+              "Le plugin Roblox Studio n'est pas connecté. L'utilisateur doit l'installer et le jumeler (bouton « Roblox Studio » dans le chat).",
+          },
+        };
+      } else if (tool === "studio_rechercher") {
+        outcome = await toolStudioRechercher(args, connection.id);
+      } else if (tool === "studio_inspecter") {
+        outcome = await toolStudioInspecter(args, connection.id);
+      } else {
+        outcome = await toolStudioAudit(args, connection.id);
       }
       break;
     }

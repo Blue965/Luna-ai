@@ -14,6 +14,7 @@ import { Route as DesktopRouteImport } from './routes/desktop'
 import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as TermsRouteImport } from './routes/terms'
 import { Route as ApiConfigRouteImport } from './routes/api/config'
+import { Route as ApiCreditsRouteImport } from './routes/api/credits'
 import { Route as ApiStatsRouteImport } from './routes/api/stats'
 import { Route as SignInSplatRouteImport } from './routes/sign-in.$'
 import { Route as SignUpSplatRouteImport } from './routes/sign-up.$'
@@ -39,6 +40,7 @@ import { Route as ApiAiMissionExportRouteImport } from './routes/api/ai/mission/
 import { Route as ApiAiMissionPlanRouteImport } from './routes/api/ai/mission/plan'
 import { Route as ApiAiMissionPlansRouteImport } from './routes/api/ai/mission/plans'
 import { Route as ApiAuthRobloxCallbackRouteImport } from './routes/api/auth/roblox/callback'
+import { Route as ApiAuthRobloxDesktopHandoffRouteImport } from './routes/api/auth/roblox/desktop-handoff'
 import { Route as ApiAuthRobloxStartRouteImport } from './routes/api/auth/roblox/start'
 import { Route as ApiAuthRobloxTicketRouteImport } from './routes/api/auth/roblox/ticket'
 
@@ -65,6 +67,11 @@ const TermsRoute = TermsRouteImport.update({
 const ApiConfigRoute = ApiConfigRouteImport.update({
   id: '/api/config',
   path: '/api/config',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiCreditsRoute = ApiCreditsRouteImport.update({
+  id: '/api/credits',
+  path: '/api/credits',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiStatsRoute = ApiStatsRouteImport.update({
@@ -192,6 +199,12 @@ const ApiAuthRobloxCallbackRoute = ApiAuthRobloxCallbackRouteImport.update({
   path: '/api/auth/roblox/callback',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiAuthRobloxDesktopHandoffRoute =
+  ApiAuthRobloxDesktopHandoffRouteImport.update({
+    id: '/api/auth/roblox/desktop-handoff',
+    path: '/api/auth/roblox/desktop-handoff',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiAuthRobloxStartRoute = ApiAuthRobloxStartRouteImport.update({
   id: '/api/auth/roblox/start',
   path: '/api/auth/roblox/start',
@@ -209,6 +222,7 @@ export interface FileRoutesByFullPath {
   '/privacy': typeof PrivacyRoute
   '/terms': typeof TermsRoute
   '/api/config': typeof ApiConfigRoute
+  '/api/credits': typeof ApiCreditsRoute
   '/api/stats': typeof ApiStatsRoute
   '/sign-in/$': typeof SignInSplatRoute
   '/sign-up/$': typeof SignUpSplatRoute
@@ -233,6 +247,7 @@ export interface FileRoutesByFullPath {
   '/api/ai/mission/plan': typeof ApiAiMissionPlanRoute
   '/api/ai/mission/plans': typeof ApiAiMissionPlansRoute
   '/api/auth/roblox/callback': typeof ApiAuthRobloxCallbackRoute
+  '/api/auth/roblox/desktop-handoff': typeof ApiAuthRobloxDesktopHandoffRoute
   '/api/auth/roblox/start': typeof ApiAuthRobloxStartRoute
   '/api/auth/roblox/ticket': typeof ApiAuthRobloxTicketRoute
   '/api/ai/mission/': typeof ApiAiMissionIndexRoute
@@ -243,6 +258,7 @@ export interface FileRoutesByTo {
   '/privacy': typeof PrivacyRoute
   '/terms': typeof TermsRoute
   '/api/config': typeof ApiConfigRoute
+  '/api/credits': typeof ApiCreditsRoute
   '/api/stats': typeof ApiStatsRoute
   '/sign-in/$': typeof SignInSplatRoute
   '/sign-up/$': typeof SignUpSplatRoute
@@ -267,6 +283,7 @@ export interface FileRoutesByTo {
   '/api/ai/mission/plan': typeof ApiAiMissionPlanRoute
   '/api/ai/mission/plans': typeof ApiAiMissionPlansRoute
   '/api/auth/roblox/callback': typeof ApiAuthRobloxCallbackRoute
+  '/api/auth/roblox/desktop-handoff': typeof ApiAuthRobloxDesktopHandoffRoute
   '/api/auth/roblox/start': typeof ApiAuthRobloxStartRoute
   '/api/auth/roblox/ticket': typeof ApiAuthRobloxTicketRoute
   '/api/ai/mission': typeof ApiAiMissionIndexRoute
@@ -278,6 +295,7 @@ export interface FileRoutesById {
   '/privacy': typeof PrivacyRoute
   '/terms': typeof TermsRoute
   '/api/config': typeof ApiConfigRoute
+  '/api/credits': typeof ApiCreditsRoute
   '/api/stats': typeof ApiStatsRoute
   '/sign-in/$': typeof SignInSplatRoute
   '/sign-up/$': typeof SignUpSplatRoute
@@ -302,6 +320,7 @@ export interface FileRoutesById {
   '/api/ai/mission/plan': typeof ApiAiMissionPlanRoute
   '/api/ai/mission/plans': typeof ApiAiMissionPlansRoute
   '/api/auth/roblox/callback': typeof ApiAuthRobloxCallbackRoute
+  '/api/auth/roblox/desktop-handoff': typeof ApiAuthRobloxDesktopHandoffRoute
   '/api/auth/roblox/start': typeof ApiAuthRobloxStartRoute
   '/api/auth/roblox/ticket': typeof ApiAuthRobloxTicketRoute
   '/api/ai/mission/': typeof ApiAiMissionIndexRoute
@@ -314,6 +333,7 @@ export interface FileRouteTypes {
     | '/privacy'
     | '/terms'
     | '/api/config'
+    | '/api/credits'
     | '/api/stats'
     | '/sign-in/$'
     | '/sign-up/$'
@@ -338,6 +358,7 @@ export interface FileRouteTypes {
     | '/api/ai/mission/plan'
     | '/api/ai/mission/plans'
     | '/api/auth/roblox/callback'
+    | '/api/auth/roblox/desktop-handoff'
     | '/api/auth/roblox/start'
     | '/api/auth/roblox/ticket'
     | '/api/ai/mission/'
@@ -348,6 +369,7 @@ export interface FileRouteTypes {
     | '/privacy'
     | '/terms'
     | '/api/config'
+    | '/api/credits'
     | '/api/stats'
     | '/sign-in/$'
     | '/sign-up/$'
@@ -372,6 +394,7 @@ export interface FileRouteTypes {
     | '/api/ai/mission/plan'
     | '/api/ai/mission/plans'
     | '/api/auth/roblox/callback'
+    | '/api/auth/roblox/desktop-handoff'
     | '/api/auth/roblox/start'
     | '/api/auth/roblox/ticket'
     | '/api/ai/mission'
@@ -382,6 +405,7 @@ export interface FileRouteTypes {
     | '/privacy'
     | '/terms'
     | '/api/config'
+    | '/api/credits'
     | '/api/stats'
     | '/sign-in/$'
     | '/sign-up/$'
@@ -406,6 +430,7 @@ export interface FileRouteTypes {
     | '/api/ai/mission/plan'
     | '/api/ai/mission/plans'
     | '/api/auth/roblox/callback'
+    | '/api/auth/roblox/desktop-handoff'
     | '/api/auth/roblox/start'
     | '/api/auth/roblox/ticket'
     | '/api/ai/mission/'
@@ -417,6 +442,7 @@ export interface RootRouteChildren {
   PrivacyRoute: typeof PrivacyRoute
   TermsRoute: typeof TermsRoute
   ApiConfigRoute: typeof ApiConfigRoute
+  ApiCreditsRoute: typeof ApiCreditsRoute
   ApiStatsRoute: typeof ApiStatsRoute
   SignInSplatRoute: typeof SignInSplatRoute
   SignUpSplatRoute: typeof SignUpSplatRoute
@@ -441,6 +467,7 @@ export interface RootRouteChildren {
   ApiAiMissionPlanRoute: typeof ApiAiMissionPlanRoute
   ApiAiMissionPlansRoute: typeof ApiAiMissionPlansRoute
   ApiAuthRobloxCallbackRoute: typeof ApiAuthRobloxCallbackRoute
+  ApiAuthRobloxDesktopHandoffRoute: typeof ApiAuthRobloxDesktopHandoffRoute
   ApiAuthRobloxStartRoute: typeof ApiAuthRobloxStartRoute
   ApiAuthRobloxTicketRoute: typeof ApiAuthRobloxTicketRoute
   ApiAiMissionIndexRoute: typeof ApiAiMissionIndexRoute
@@ -481,6 +508,13 @@ declare module '@tanstack/react-router' {
       path: '/api/config'
       fullPath: '/api/config'
       preLoaderRoute: typeof ApiConfigRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/credits': {
+      id: '/api/credits'
+      path: '/api/credits'
+      fullPath: '/api/credits'
+      preLoaderRoute: typeof ApiCreditsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/stats': {
@@ -658,6 +692,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAuthRobloxCallbackRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/auth/roblox/desktop-handoff': {
+      id: '/api/auth/roblox/desktop-handoff'
+      path: '/api/auth/roblox/desktop-handoff'
+      fullPath: '/api/auth/roblox/desktop-handoff'
+      preLoaderRoute: typeof ApiAuthRobloxDesktopHandoffRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/auth/roblox/start': {
       id: '/api/auth/roblox/start'
       path: '/api/auth/roblox/start'
@@ -681,6 +722,7 @@ const rootRouteChildren: RootRouteChildren = {
   PrivacyRoute: PrivacyRoute,
   TermsRoute: TermsRoute,
   ApiConfigRoute: ApiConfigRoute,
+  ApiCreditsRoute: ApiCreditsRoute,
   ApiStatsRoute: ApiStatsRoute,
   SignInSplatRoute: SignInSplatRoute,
   SignUpSplatRoute: SignUpSplatRoute,
@@ -705,6 +747,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiAiMissionPlanRoute: ApiAiMissionPlanRoute,
   ApiAiMissionPlansRoute: ApiAiMissionPlansRoute,
   ApiAuthRobloxCallbackRoute: ApiAuthRobloxCallbackRoute,
+  ApiAuthRobloxDesktopHandoffRoute: ApiAuthRobloxDesktopHandoffRoute,
   ApiAuthRobloxStartRoute: ApiAuthRobloxStartRoute,
   ApiAuthRobloxTicketRoute: ApiAuthRobloxTicketRoute,
   ApiAiMissionIndexRoute: ApiAiMissionIndexRoute,

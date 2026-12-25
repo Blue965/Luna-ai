@@ -98,7 +98,7 @@ export function isAlive(connection: { lastSeenAt: Date | null }): boolean {
   return Date.now() - connection.lastSeenAt.getTime() < ALIVE_WINDOW_MS;
 }
 
-export type StudioCommandType = "playtest_start" | "playtest_stop" | "get_info" | "get_hierarchy" | "insert_script" | "insert_scripts" | "read_script" | "get_selection" | "multi_edit" | "execute_luau";
+export type StudioCommandType = "playtest_start" | "playtest_stop" | "get_info" | "get_hierarchy" | "search_instances" | "inspect_instance" | "audit_place" | "insert_script" | "insert_scripts" | "read_script" | "get_selection" | "multi_edit" | "execute_luau";
 
 export interface CommandResult { ok: boolean; result?: unknown; error?: string }
 

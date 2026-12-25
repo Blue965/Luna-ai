@@ -19,6 +19,88 @@ fn app_info() -> AppInfo {
     }
 }
 
+/// N'autorise que des URL http(s) strictes, sans espaces ni caractères de
+/// contrôle, avant de les confier au navigateur système.
+fn validate_external_url(url: &str) -> Result<&str, String> {
+    let trimmed = url.trim();
+    if trimmed.is_empty() || trimmed.len() > 2048 {
+        return Err("URL invalide.".into());
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if !(lower.starts_with("https://") || lower.starts_with("http://")) {
+        return Err("Seules les URL http(s) sont autorisées.".into());
+    }
+    let allowed = |c: char| {
+        c.is_ascii_alphanumeric()
+            || matches!(
+                c,
+                '-' | '.'
+                    | '_'
+                    | '~'
+                    | ':'
+                    | '/'
+                    | '?'
+                    | '#'
+                    | '['
+                    | ']'
+                    | '@'
+                    | '!'
+                    | '$'
+                    | '&'
+                    | '\''
+                    | '('
+                    | ')'
+                    | '*'
+                    | '+'
+                    | ','
+                    | ';'
+                    | '='
+                    | '%'
+            )
+    };
+    if !trimmed.chars().all(allowed) {
+        return Err("URL invalide.".into());
+    }
+    Ok(trimmed)
+}
+
+/// Ouvre une URL http(s) dans le navigateur système, hors de la WebView.
+/// Indispensable pour la connexion Roblox (passkeys / 2FA navigateur).
+#[tauri::command]
+fn open_external_url(url: String) -> Result<(), String> {
+    let target = validate_external_url(&url)?;
+
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        std::process::Command::new("rundll32.exe")
+            .args(["url.dll,FileProtocolHandler", target])
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .map(|_| ())
+            .map_err(|error| format!("Impossible d'ouvrir le navigateur : {error}"))
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg(target)
+            .spawn()
+            .map(|_| ())
+            .map_err(|error| format!("Impossible d'ouvrir le navigateur : {error}"))
+    }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        std::process::Command::new("xdg-open")
+            .arg(target)
+            .spawn()
+            .map(|_| ())
+            .map_err(|error| format!("Impossible d'ouvrir le navigateur : {error}"))
+    }
+}
+
 /// Ouvre brièvement le pont MCP de Studio, récupère la liste des outils,
 /// puis referme le processus. Aucun outil n'est exécuté.
 #[tauri::command]
@@ -42,9 +124,31 @@ pub fn run() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             app_info,
+            open_external_url,
             studio_probe,
             studio_call_tool
         ])
         .run(tauri::generate_context!())
         .expect("Erreur au lancement de Luna Desktop");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::validate_external_url;
+
+    #[test]
+    fn accepts_https_urls_with_query() {
+        let url = "https://luna-studio-ai.vercel.app/api/auth/roblox/start?desktop=abc_123-XYZ";
+        assert_eq!(validate_external_url(url), Ok(url));
+    }
+
+    #[test]
+    fn rejects_non_http_and_shell_characters() {
+        assert!(validate_external_url("javascript:alert(1)").is_err());
+        assert!(validate_external_url("file:///C:/Windows/System32/cmd.exe").is_err());
+        assert!(validate_external_url("https://luna.test/a b").is_err());
+        assert!(validate_external_url("https://luna.test/\"&calc").is_err());
+        assert!(validate_external_url("https://luna.test/`calc`").is_err());
+        assert!(validate_external_url("").is_err());
+    }
 }

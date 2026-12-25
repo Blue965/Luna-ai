@@ -8,6 +8,9 @@
  * un cookie HttpOnly courte durée, consommé par la page /auth/roblox/complete.
  */
 import { clerkClient } from "@clerk/tanstack-react-start/server";
+import { ensureProfile } from "@/server/auth";
+import { rateLimit } from "@/server/rate-limit";
+import { consumeDesktopHandoff, storeDesktopHandoff } from "@/server/desktop-handoff";
 import {
   ROBLOX_OAUTH_COOKIE_PATH,
   ROBLOX_OAUTH_STATE_COOKIE,
@@ -20,8 +23,11 @@ import {
   exchangeRobloxCode,
   fetchRobloxUserInfo,
   getRobloxOAuthConfig,
+  hashDesktopChallenge,
   isSecureRequest,
+  isValidDesktopChallenge,
   parseCookieHeader,
+  peekOAuthStateDesktopHash,
   publicRequestOrigin,
   randomBase64Url,
   serializeCookie,
@@ -56,8 +62,9 @@ function baseRedirectHeaders(location: string, cookies: string[]): Headers {
   return headers;
 }
 
-function completeUrl(request: Request, errorCode: string | null): string {
+function completeUrl(request: Request, errorCode: string | null, desktop = false): string {
   const url = new URL("/auth/roblox/complete", publicRequestOrigin(request));
+  if (desktop) url.searchParams.set("desktop", "1");
   if (errorCode) url.searchParams.set("error", errorCode);
   return url.toString();
 }
@@ -66,10 +73,11 @@ function redirectToComplete(
   request: Request,
   errorCode: string | null,
   cookies: string[],
+  desktop = false,
 ): Response {
   return new Response(null, {
     status: 302,
-    headers: baseRedirectHeaders(completeUrl(request, errorCode), cookies),
+    headers: baseRedirectHeaders(completeUrl(request, errorCode, desktop), cookies),
   });
 }
 
@@ -123,12 +131,22 @@ async function findOrCreateRobloxClerkUser(profile: RobloxProfile): Promise<{ id
 /** Démarre le parcours OAuth Roblox (Authorization Code + PKCE S256). */
 export async function robloxOAuthStart(request: Request): Promise<Response> {
   const clearState = cookieForRequest(request, ROBLOX_OAUTH_STATE_COOKIE, "", 0);
+  const desktopChallenge = new URL(request.url).searchParams.get("desktop");
+  let desktopHash: string | null = null;
+  if (desktopChallenge !== null) {
+    if (!isValidDesktopChallenge(desktopChallenge)) {
+      return redirectToComplete(request, "invalid_desktop", [clearState], true);
+    }
+    desktopHash = await hashDesktopChallenge(desktopChallenge);
+  }
   const config = getRobloxOAuthConfig(request);
-  if (!config) return redirectToComplete(request, "not_configured", [clearState]);
+  if (!config) {
+    return redirectToComplete(request, "not_configured", [clearState], desktopChallenge !== null);
+  }
 
   const { verifier, challenge } = await createPkcePair();
   const state = randomBase64Url(32);
-  const cookieValue = encodeOAuthStateCookie(state, verifier);
+  const cookieValue = encodeOAuthStateCookie(state, verifier, Date.now(), desktopHash);
   const authorizeUrl = buildRobloxAuthorizeUrl(config, {
     state,
     codeChallenge: challenge,
@@ -150,31 +168,34 @@ export async function robloxOAuthStart(request: Request): Promise<Response> {
 export async function robloxOAuthCallback(request: Request): Promise<Response> {
   const url = new URL(request.url);
   const clearState = cookieForRequest(request, ROBLOX_OAUTH_STATE_COOKIE, "", 0);
+  const cookies = parseCookieHeader(request.headers.get("cookie"));
+  const earlyDesktop = peekOAuthStateDesktopHash(cookies[ROBLOX_OAUTH_STATE_COOKIE]) !== null;
 
   const config = getRobloxOAuthConfig(request);
-  if (!config) return redirectToComplete(request, "not_configured", [clearState]);
+  if (!config) return redirectToComplete(request, "not_configured", [clearState], earlyDesktop);
 
   const providerError = url.searchParams.get("error");
   if (providerError) {
     const code = providerError === "access_denied" ? "denied" : "authorization_failed";
-    return redirectToComplete(request, code, [clearState]);
+    return redirectToComplete(request, code, [clearState], earlyDesktop);
   }
 
   const code = url.searchParams.get("code");
   const returnedState = url.searchParams.get("state");
   if (!code || !returnedState) {
-    return redirectToComplete(request, "invalid_callback", [clearState]);
+    return redirectToComplete(request, "invalid_callback", [clearState], earlyDesktop);
   }
 
-  const cookies = parseCookieHeader(request.headers.get("cookie"));
   const validation = validateOAuthStateCookie(
     cookies[ROBLOX_OAUTH_STATE_COOKIE],
     returnedState,
   );
   if (!validation.ok) {
     console.error("[roblox-oauth] validation d'état échouée :", validation.reason);
-    return redirectToComplete(request, "invalid_state", [clearState]);
+    return redirectToComplete(request, "invalid_state", [clearState], earlyDesktop);
   }
+  const desktopHash = validation.desktopHash ?? null;
+  const desktop = desktopHash !== null;
 
   const tokenResult = await exchangeRobloxCode({
     config,
@@ -187,7 +208,7 @@ export async function robloxOAuthCallback(request: Request): Promise<Response> {
       tokenResult.reason,
       tokenResult.status ?? "",
     );
-    return redirectToComplete(request, "exchange_failed", [clearState]);
+    return redirectToComplete(request, "exchange_failed", [clearState], desktop);
   }
 
   const userInfo = await fetchRobloxUserInfo(tokenResult.accessToken);
@@ -197,7 +218,7 @@ export async function robloxOAuthCallback(request: Request): Promise<Response> {
       userInfo.reason,
       userInfo.status ?? "",
     );
-    return redirectToComplete(request, "profile_failed", [clearState]);
+    return redirectToComplete(request, "profile_failed", [clearState], desktop);
   }
 
   let clerkUserId: string;
@@ -209,7 +230,7 @@ export async function robloxOAuthCallback(request: Request): Promise<Response> {
       "[roblox-oauth] synchronisation du compte Clerk impossible :",
       error instanceof Error ? error.message : "erreur inconnue",
     );
-    return redirectToComplete(request, "account_unavailable", [clearState]);
+    return redirectToComplete(request, "account_unavailable", [clearState], desktop);
   }
 
   let ticket: string;
@@ -224,9 +245,29 @@ export async function robloxOAuthCallback(request: Request): Promise<Response> {
       "[roblox-oauth] création du ticket Clerk impossible :",
       error instanceof Error ? error.message : "erreur inconnue",
     );
-    return redirectToComplete(request, "session_failed", [clearState]);
+    return redirectToComplete(request, "session_failed", [clearState], desktop);
   }
-  if (!ticket) return redirectToComplete(request, "session_failed", [clearState]);
+  if (!ticket) return redirectToComplete(request, "session_failed", [clearState], desktop);
+
+  if (desktopHash) {
+    try {
+      const profile = await ensureProfile(clerkUserId, null, {
+        pseudo: userInfo.profile.username,
+        full_name: userInfo.profile.displayName,
+        avatar_url: userInfo.profile.avatarUrl,
+      });
+      if (!profile) throw new Error("profil indisponible");
+      const stored = await storeDesktopHandoff(clerkUserId, desktopHash, ticket);
+      if (!stored) throw new Error("profil introuvable");
+    } catch (error) {
+      console.error(
+        "[roblox-oauth] dépôt du handoff desktop impossible :",
+        error instanceof Error ? error.message : "erreur inconnue",
+      );
+      return redirectToComplete(request, "desktop_handoff_failed", [clearState], true);
+    }
+    return redirectToComplete(request, null, [clearState], true);
+  }
 
   const ticketCookie = cookieForRequest(
     request,
@@ -235,6 +276,65 @@ export async function robloxOAuthCallback(request: Request): Promise<Response> {
     ROBLOX_OAUTH_TICKET_TTL_SECONDS,
   );
   return redirectToComplete(request, null, [clearState, ticketCookie]);
+}
+
+/** Polling Luna Desktop : consomme une seule fois le ticket associé au challenge. */
+export async function robloxDesktopHandoff(request: Request): Promise<Response> {
+  const headers = new Headers({
+    "Cache-Control": "private, no-store",
+    Pragma: "no-cache",
+    "Referrer-Policy": "no-referrer",
+    "X-Content-Type-Options": "nosniff",
+  });
+  let raw: unknown;
+  try {
+    raw = await request.json();
+  } catch {
+    return Response.json(
+      { error: "Corps JSON invalide.", code: "INVALID_BODY" },
+      { status: 400, headers },
+    );
+  }
+  const challenge =
+    raw && typeof raw === "object" && !Array.isArray(raw)
+      ? (raw as Record<string, unknown>).challenge
+      : undefined;
+  if (!isValidDesktopChallenge(challenge)) {
+    return Response.json(
+      { error: "Challenge desktop invalide.", code: "INVALID_CHALLENGE" },
+      { status: 400, headers },
+    );
+  }
+
+  const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+  const clientKey = forwarded || request.headers.get("x-real-ip")?.trim() || "local";
+  if (!rateLimit(`roblox-handoff:${clientKey}`, 120, 60_000).ok) {
+    return Response.json(
+      { error: "Trop de tentatives. Patiente quelques secondes.", code: "RATE_LIMITED" },
+      { status: 429, headers },
+    );
+  }
+
+  let ticket: string | null;
+  try {
+    ticket = await consumeDesktopHandoff(challenge);
+  } catch (error) {
+    console.error(
+      "[roblox-oauth] lecture du handoff desktop impossible :",
+      error instanceof Error ? error.message : "erreur inconnue",
+    );
+    return Response.json(
+      { error: "Service de connexion momentanément indisponible.", code: "HANDOFF_UNAVAILABLE" },
+      { status: 503, headers },
+    );
+  }
+  if (!ticket) {
+    return Response.json(
+      { error: "Connexion Roblox en attente ou expirée.", code: "PENDING" },
+      { status: 404, headers },
+    );
+  }
+  return Response.json({ ticket }, { headers });
 }
 
 /** Livre le ticket Clerk une seule fois au navigateur, puis efface le cookie. */

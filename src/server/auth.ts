@@ -61,7 +61,7 @@ export async function loadUser(userId: string): Promise<LunaUser | null> {
 }
 
 /** Profil de secours si le déclencheur d'inscription n'a pas encore tourné. */
-async function ensureProfile(id: string, email: string | null, meta: Record<string, unknown>): Promise<LunaUser | null> {
+export async function ensureProfile(id: string, email: string | null, meta: Record<string, unknown>): Promise<LunaUser | null> {
   const raw = String(meta.pseudo ?? meta.full_name ?? meta.name ?? (email ?? "builder").split("@")[0]);
   const base = (raw.replace(/[^A-Za-z0-9_]/g, "") || "Builder").slice(0, 18);
   const username = `${base.length < 3 ? "Builder" + base : base}${Math.floor(Math.random() * 9000 + 1000)}`;

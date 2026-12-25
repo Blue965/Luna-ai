@@ -288,6 +288,339 @@ local function createObjects(p)
         return { succes=true, crees=#created, chemins=paths, message="Objets crees en un lot ; Ctrl+Z pour annuler." }
 end
 
+-- ============================================================
+-- Lecture avancee du lieu (sans modification) : recherche, inspection, audit
+-- ============================================================
+
+local AUDIT_SERVICES = { "Workspace", "ReplicatedStorage", "ServerScriptService", "ServerStorage", "StarterGui", "StarterPack", "StarterPlayer", "Lighting", "SoundService" }
+local AUDIT_ALLOWED = { Workspace=true, ReplicatedStorage=true, ServerScriptService=true, ServerStorage=true, StarterGui=true, StarterPack=true, StarterPlayer=true, Lighting=true, SoundService=true }
+
+local function fullPathOf(instance)
+        return instance:GetFullName():gsub("%.", "/")
+end
+
+local function safeEnumName(value)
+        if type(value) == "string" or type(value) == "number" or type(value) == "boolean" then return value end
+        local ok, name = pcall(function() return value.Name end)
+        if ok and type(name) == "string" then return name end
+        return tostring(value)
+end
+
+local function formatVector3(v)
+        return { math.floor(v.X * 100 + 0.5) / 100, math.floor(v.Y * 100 + 0.5) / 100, math.floor(v.Z * 100 + 0.5) / 100 }
+end
+
+local function formatColor3(c)
+        return { math.floor(c.R * 255 + 0.5), math.floor(c.G * 255 + 0.5), math.floor(c.B * 255 + 0.5) }
+end
+
+local function searchInstances(p)
+        local query = type(p.requete) == "string" and string.lower(p.requete) or ""
+        local classFilter = type(p.classe) == "string" and p.classe or ""
+        local classLower = classFilter ~= "" and string.lower(classFilter) or ""
+        local scriptsOnly = p.scriptsSeulement == true
+        local maxResults = tonumber(p.max) or 40
+        if maxResults < 1 then maxResults = 1 elseif maxResults > 80 then maxResults = 80 end
+        local root = nil
+        if type(p.racine) == "string" and p.racine ~= "" then
+                root = resolvePath(p.racine)
+                if not root then return { succes=false, erreur="Racine introuvable ou non autorisee : " .. tostring(p.racine) } end
+        elseif type(p.service) == "string" and p.service ~= "" then
+                if not AUDIT_ALLOWED[p.service] then return { succes=false, erreur="Service non autorise : " .. tostring(p.service) } end
+                root = game:FindFirstChild(p.service)
+                if not root then return { succes=false, erreur="Service introuvable : " .. tostring(p.service) } end
+        end
+        local matches, scanned, truncated = {}, 0, false
+        local function visit(instance, depth, includeSelf)
+                if scanned >= 20000 or #matches >= maxResults then truncated = true; return end
+                if depth > 15 then return end
+                scanned = scanned + 1
+                if includeSelf then
+                        local full = fullPathOf(instance)
+                        local okName = query == ""
+                        if not okName then
+                                okName = string.find(string.lower(instance.Name), query, 1, true) ~= nil
+                                        or string.find(string.lower(instance.ClassName), query, 1, true) ~= nil
+                                        or string.find(string.lower(full), query, 1, true) ~= nil
+                        end
+                        local okClass = true
+                        if classFilter ~= "" then
+                                okClass = instance.ClassName == classFilter
+                                if not okClass then okClass = string.find(string.lower(instance.ClassName), classLower, 1, true) ~= nil end
+                                if not okClass then
+                                        local okIsA, isA = pcall(function() return instance:IsA(classFilter) end)
+                                        okClass = okIsA and isA == true
+                                end
+                        end
+                        local okScript = true
+                        if scriptsOnly then
+                                local okCheck, isSource = pcall(function() return instance:IsA("LuaSourceContainer") end)
+                                okScript = okCheck and isSource == true
+                        end
+                        if okName and okClass and okScript then
+                                local parent = nil
+                                if instance.Parent then parent = fullPathOf(instance.Parent) end
+                                table.insert(matches, {
+                                        chemin = full,
+                                        nom = instance.Name,
+                                        classe = instance.ClassName,
+                                        parent = parent,
+                                        enfants = #instance:GetChildren(),
+                                })
+                                if #matches >= maxResults then truncated = true; return end
+                        end
+                end
+                for _, child in ipairs(instance:GetChildren()) do
+                        visit(child, depth + 1, true)
+                        if scanned >= 20000 or #matches >= maxResults then truncated = true; return end
+                end
+        end
+        if root then
+                visit(root, 0, true)
+        else
+                for _, name in ipairs(AUDIT_SERVICES) do
+                        local service = game:FindFirstChild(name)
+                        if service then
+                                visit(service, 1, false)
+                                if scanned >= 20000 or #matches >= maxResults then truncated = true; break end
+                        end
+                end
+        end
+        return { succes=true, resultats=matches, total=#matches, analyses=scanned, tronque=truncated }
+end
+
+local function inspectInstance(p)
+        if type(p.chemin) ~= "string" or p.chemin == "" then return { succes=false, erreur="Chemin manquant." } end
+        local target = resolvePath(p.chemin)
+        if not target then return { succes=false, erreur="Instance introuvable (chemin exact requis) : " .. tostring(p.chemin) } end
+        local props = {}
+        local function setProp(key, reader, kind)
+                local ok, value = pcall(reader)
+                if not ok or value == nil then return end
+                if kind == "vector" then
+                        local okFmt, formatted = pcall(formatVector3, value)
+                        if okFmt then props[key] = formatted end
+                elseif kind == "color" then
+                        local okFmt, formatted = pcall(formatColor3, value)
+                        if okFmt then props[key] = formatted end
+                elseif kind == "enum" then
+                        props[key] = safeEnumName(value)
+                elseif type(value) == "boolean" or type(value) == "number" then
+                        props[key] = value
+                elseif type(value) == "string" then
+                        props[key] = string.sub(value, 1, 300)
+                else
+                        props[key] = string.sub(tostring(value), 1, 200)
+                end
+        end
+        local children = {}
+        local childList = target:GetChildren()
+        for i = 1, math.min(#childList, 60) do
+                table.insert(children, childList[i].Name .. " [" .. childList[i].ClassName .. "]")
+        end
+        local tags = {}
+        pcall(function()
+                local okTags, list = pcall(function() return game:GetService("CollectionService"):GetTags(target) end)
+                if okTags and type(list) == "table" then
+                        for i = 1, math.min(#list, 20) do table.insert(tags, tostring(list[i])) end
+                end
+        end)
+        local attributes = {}
+        pcall(function()
+                local okAttrs, attrs = pcall(function() return target:GetAttributes() end)
+                if okAttrs and type(attrs) == "table" then
+                        local count = 0
+                        for key, value in pairs(attrs) do
+                                count = count + 1
+                                if count > 30 then break end
+                                if type(value) == "string" then attributes[key] = string.sub(value, 1, 160)
+                                elseif type(value) == "number" or type(value) == "boolean" then attributes[key] = value
+                                else attributes[key] = string.sub(tostring(value), 1, 120) end
+                        end
+                end
+        end)
+        if target:IsA("BasePart") then
+                setProp("position", function() return target.Position end, "vector")
+                setProp("taille", function() return target.Size end, "vector")
+                setProp("orientation", function() return target.Orientation end, "vector")
+                setProp("ancre", function() return target.Anchored end)
+                setProp("collision", function() return target.CanCollide end)
+                setProp("toucher", function() return target.CanTouch end)
+                setProp("requetable", function() return target.CanQuery end)
+                setProp("transparence", function() return target.Transparency end)
+                setProp("reflet", function() return target.Reflectance end)
+                setProp("materiau", function() return target.Material end, "enum")
+                setProp("couleur", function() return target.Color end, "color")
+                setProp("masseNulle", function() return target.Massless end)
+                if target.ClassName == "Part" then
+                        setProp("forme", function() return target.Shape end, "enum")
+                end
+        end
+        if target:IsA("Model") then
+                setProp("primaryPart", function() return target.PrimaryPart and target.PrimaryPart.Name or "(aucun)" end)
+                setProp("pivotPosition", function() return target:GetPivot().Position end, "vector")
+        end
+        if target:IsA("LuaSourceContainer") then
+                local okSource, source = pcall(scriptSource, target)
+                if okSource and type(source) == "string" then
+                        local _, lineCount = string.gsub(source, "\\n", "\\n")
+                        props["lignesSource"] = lineCount + 1
+                        props["caracteresSource"] = #source
+                end
+        end
+        if target:IsA("GuiObject") then
+                setProp("visible", function() return target.Visible end)
+                setProp("tailleEcran", function() return tostring(target.AbsoluteSize) end)
+                setProp("positionGui", function() return tostring(target.Position) end)
+                setProp("fondTransparent", function() return target.BackgroundTransparency end)
+                setProp("texte", function() return target.Text end)
+                setProp("texteEchelle", function() return target.TextScaled end)
+                setProp("image", function() return target.Image end)
+        end
+        if target:IsA("Light") then
+                setProp("luminosite", function() return target.Brightness end)
+                setProp("portee", function() return target.Range end)
+                setProp("couleur", function() return target.Color end, "color")
+                setProp("active", function() return target.Enabled end)
+                setProp("ombres", function() return target.Shadows end)
+        end
+        if target:IsA("ParticleEmitter") then
+                setProp("frequence", function() return target.Rate end)
+                setProp("dureeVie", function() return tostring(target.Lifetime) end)
+                setProp("actif", function() return target.Enabled end)
+                setProp("texture", function() return target.Texture end)
+        end
+        if target:IsA("Sound") then
+                setProp("soundId", function() return target.SoundId end)
+                setProp("volume", function() return target.Volume end)
+                setProp("boucle", function() return target.Looped end)
+                setProp("joue", function() return target.Playing end)
+        end
+        if target:IsA("ValueBase") then
+                setProp("valeur", function() return target.Value end)
+        end
+        if target:IsA("Humanoid") then
+                setProp("sante", function() return target.Health end)
+                setProp("santeMax", function() return target.MaxHealth end)
+                setProp("vitesseMarche", function() return target.WalkSpeed end)
+                setProp("forceSaut", function() return target.JumpPower end)
+        end
+        if target:IsA("Tool") then
+                setProp("toolTip", function() return target.ToolTip end)
+                setProp("requiresHandle", function() return target.RequiresHandle end)
+                setProp("canBeDropped", function() return target.CanBeDropped end)
+        end
+        if target:IsA("Attachment") then
+                setProp("positionLocale", function() return target.Position end, "vector")
+                setProp("positionMonde", function() return target.WorldPosition end, "vector")
+        end
+        if target:IsA("ProximityPrompt") then
+                setProp("actionText", function() return target.ActionText end)
+                setProp("objectText", function() return target.ObjectText end)
+                setProp("duree", function() return target.HoldDuration end)
+                setProp("active", function() return target.Enabled end)
+        end
+        return {
+                succes = true,
+                instance = {
+                        chemin = fullPathOf(target),
+                        nom = target.Name,
+                        classe = target.ClassName,
+                        parent = target.Parent and fullPathOf(target.Parent) or "game",
+                        nbEnfants = #childList,
+                        enfants = children,
+                        tags = tags,
+                        attributs = attributes,
+                        proprietes = props,
+                },
+        }
+end
+
+local function auditPlace()
+        local scanned = 0
+        local classCounts = {}
+        local scripts, remotes, warnings = {}, {}, {}
+        local stats = {
+                instances = 0, parties = 0, partiesAncrees = 0, partiesNonAncrees = 0,
+                modeles = 0, scripts = 0, scriptsServeur = 0, scriptsClient = 0, modules = 0,
+                lignesCode = 0, lumieres = 0, particules = 0, sons = 0, sonsSansId = 0,
+                interfaces = 0, spawns = 0, remotes = 0, prompts = 0, terrain = false,
+        }
+        local function auditInstance(instance, depth)
+                if scanned >= 30000 or depth > 14 then return end
+                scanned = scanned + 1
+                local class = instance.ClassName
+                classCounts[class] = (classCounts[class] or 0) + 1
+                stats.instances = stats.instances + 1
+                if instance:IsA("BasePart") then
+                        stats.parties = stats.parties + 1
+                        if instance.Anchored then stats.partiesAncrees = stats.partiesAncrees + 1 else stats.partiesNonAncrees = stats.partiesNonAncrees + 1 end
+                end
+                if instance:IsA("Model") then stats.modeles = stats.modeles + 1 end
+                if instance:IsA("Terrain") then stats.terrain = true end
+                if class == "Script" or class == "LocalScript" or class == "ModuleScript" then
+                        stats.scripts = stats.scripts + 1
+                        if class == "Script" then stats.scriptsServeur = stats.scriptsServeur + 1
+                        elseif class == "LocalScript" then stats.scriptsClient = stats.scriptsClient + 1
+                        else stats.modules = stats.modules + 1 end
+                        local lines = nil
+                        if #scripts < 80 then
+                                local okSource, source = pcall(scriptSource, instance)
+                                if okSource and type(source) == "string" then
+                                        local _, count = string.gsub(source, "\\n", "\\n")
+                                        lines = count + 1
+                                        stats.lignesCode = stats.lignesCode + lines
+                                end
+                                table.insert(scripts, { chemin = fullPathOf(instance), type = class, lignes = lines })
+                        end
+                end
+                if instance:IsA("Light") then stats.lumieres = stats.lumieres + 1 end
+                if instance:IsA("ParticleEmitter") then stats.particules = stats.particules + 1 end
+                if instance:IsA("Sound") then
+                        stats.sons = stats.sons + 1
+                        if instance.SoundId == nil or instance.SoundId == "" then stats.sonsSansId = stats.sonsSansId + 1 end
+                end
+                if instance:IsA("ScreenGui") then stats.interfaces = stats.interfaces + 1 end
+                if instance:IsA("SpawnLocation") then stats.spawns = stats.spawns + 1 end
+                if instance:IsA("ProximityPrompt") then stats.prompts = stats.prompts + 1 end
+                if instance:IsA("RemoteEvent") or instance:IsA("RemoteFunction") then
+                        stats.remotes = stats.remotes + 1
+                        if #remotes < 40 then table.insert(remotes, fullPathOf(instance)) end
+                end
+                for _, child in ipairs(instance:GetChildren()) do
+                        auditInstance(child, depth + 1)
+                        if scanned >= 30000 then return end
+                end
+        end
+        for _, name in ipairs(AUDIT_SERVICES) do
+                local service = game:FindFirstChild(name)
+                if service then auditInstance(service, 1) end
+                if scanned >= 30000 then break end
+        end
+        local classes = {}
+        for class, count in pairs(classCounts) do table.insert(classes, { classe = class, nombre = count }) end
+        table.sort(classes, function(a, b)
+                if a.nombre == b.nombre then return a.classe < b.classe end
+                return a.nombre > b.nombre
+        end)
+        while #classes > 25 do table.remove(classes) end
+        if stats.spawns == 0 then table.insert(warnings, "Aucun SpawnLocation : les joueurs peuvent apparaitre au point par defaut.") end
+        if stats.scripts == 0 then table.insert(warnings, "Aucun script dans le lieu.") end
+        if stats.sonsSansId > 0 then table.insert(warnings, stats.sonsSansId .. " Sound sans SoundId.") end
+        if stats.partiesNonAncrees > 0 then table.insert(warnings, stats.partiesNonAncrees .. " BasePart non ancree(s) dans le lieu (souvent involontaire pour un decor fixe).") end
+        return {
+                succes = true,
+                lieu = game.Name,
+                placeId = game.PlaceId,
+                analyses = scanned,
+                stats = stats,
+                classes = classes,
+                scripts = scripts,
+                remotes = remotes,
+                avertissements = warnings,
+        }
+end
+
 local function executeLuau(p, commandId)
         if RunService:IsRunning() then return { succes=false, erreur="Arrete le test : cette commande s'execute dans l'editeur." } end
         if type(p.code) ~= "string" or #p.code < 1 or #p.code > 20000 then return { succes=false, erreur="Code Luau invalide." } end

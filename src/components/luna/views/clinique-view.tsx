@@ -14,6 +14,10 @@ import { LuauEditor } from "@/components/luna/luau-highlighter";
 import { MarkdownContent } from "@/components/luna/markdown-content";
 import { DemoBadge } from "@/components/luna/demo-badge";
 import { ModelIndicator } from "@/components/luna/model-indicator";
+import { CreditsPill } from "@/components/luna/credits-pill";
+import { RetryCountdown } from "@/components/luna/retry-countdown";
+import { useDailyCredits } from "@/hooks/use-credits";
+import { useRetryCooldown } from "@/hooks/use-retry-cooldown";
 import { useLunaStore } from "@/hooks/use-luna-store";
 import { toast } from "sonner";
 import { debugSchema } from "@/lib/validation";
@@ -23,6 +27,8 @@ type Status = "idle" | "loading" | "result" | "error";
 
 export function CliniqueView() {
   const setView = useLunaStore((s) => s.setView);
+  const { credits, applyFromResponse } = useDailyCredits();
+  const retry = useRetryCooldown(10_000);
   const [code, setCode] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
   const [context, setContext] = useState("");
@@ -32,6 +38,7 @@ export function CliniqueView() {
   const [copied, setCopied] = useState(false);
 
   const analyze = useCallback(async () => {
+    if (retry.active) return;
     const parsed = debugSchema.safeParse({ code, errorMessage, context });
     if (!parsed.success) {
       setStatus("error");
@@ -47,19 +54,23 @@ export function CliniqueView() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(parsed.data),
       });
+      applyFromResponse(response);
       const data = (await response.json()) as DiagnosisResult & { error?: string };
       if (!response.ok) {
         setStatus("error");
         setError(data.error ?? "L'analyse a échoué. Réessaie.");
+        retry.start();
         return;
       }
+      retry.clear();
       setResult(data);
       setStatus("result");
     } catch {
       setStatus("error");
       setError("Erreur réseau pendant l'analyse. Réessaie.");
+      retry.start();
     }
-  }, [code, errorMessage, context]);
+  }, [applyFromResponse, code, errorMessage, context, retry]);
 
   const copyFixed = async () => {
     if (!result) return;
@@ -72,7 +83,7 @@ export function CliniqueView() {
     }
   };
 
-  const canSubmit = code.trim().length > 0 && errorMessage.trim().length >= 3 && status !== "loading";
+  const canSubmit = code.trim().length > 0 && errorMessage.trim().length >= 3 && status !== "loading" && !retry.active;
 
   return (
     <div className="mx-auto max-w-6xl px-5 py-8 sm:px-8">
@@ -85,6 +96,7 @@ export function CliniqueView() {
           <p className="text-[13px] text-zinc-400">Colle ton code et l&apos;erreur de l&apos;Output : Luna pose le diagnostic.</p>
         </div>
         <ModelIndicator />
+        <CreditsPill credits={credits} />
       </div>
 
       <div className="mt-8 grid gap-5 lg:grid-cols-[420px_1fr]">
@@ -150,6 +162,8 @@ export function CliniqueView() {
               <AlertDescription className="text-[13px]">{error}</AlertDescription>
             </Alert>
           ) : null}
+
+          <RetryCountdown active={retry.active} seconds={retry.remainingSeconds} />
         </section>
 
         {/* Résultat */}

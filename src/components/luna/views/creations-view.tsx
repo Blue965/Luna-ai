@@ -19,6 +19,10 @@ import {
 } from "lucide-react";
 import { apiFetch } from "@/lib/api-client";
 import { useLunaStore } from "@/hooks/use-luna-store";
+import { useDailyCredits } from "@/hooks/use-credits";
+import { CreditsPill } from "@/components/luna/credits-pill";
+import { RetryCountdown } from "@/components/luna/retry-countdown";
+import { useRetryCooldown } from "@/hooks/use-retry-cooldown";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { ThumbArt, UgcArt, type ThumbVariant, type UgcVariant } from "@/components/luna/creation-art";
@@ -105,6 +109,8 @@ function downloadCreation(item: CreationResult) {
 export function CreationsView() {
   const seed = useLunaStore((s) => s.creationsSeed);
   const setSeed = useLunaStore((s) => s.setCreationsSeed);
+  const { credits, applyFromResponse } = useDailyCredits();
+  const retry = useRetryCooldown(10_000);
   const [kind, setKind] = useState<CreationKind>(seed?.kind ?? "thumbnail");
   const [prompt, setPrompt] = useState(seed?.prompt ?? "");
   const [style, setStyle] = useState<CreationStyle>("auto");
@@ -116,6 +122,7 @@ export function CreationsView() {
 
   const generate = useCallback(
     async (override?: { kind: CreationKind; prompt: string; style?: CreationStyle }) => {
+      if (retry.active) return;
       const nextKind = override?.kind ?? kind;
       const nextPrompt = (override?.prompt ?? prompt).trim();
       const nextStyle = override?.style ?? style;
@@ -131,21 +138,24 @@ export function CreationsView() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ kind: nextKind, prompt: nextPrompt, style: nextStyle }),
         });
+        applyFromResponse(response);
         const data = (await response.json().catch(() => null)) as
           | (CreationResult & { error?: string })
           | null;
         if (!response.ok || !data || typeof data.image !== "string") {
           throw new Error(data?.error ?? "La génération a échoué. Réessaie dans un instant.");
         }
+        retry.clear();
         setResults((prev) => [data, ...prev].slice(0, 12));
         toast.success(nextKind === "thumbnail" ? "Miniature générée." : "Item UGC généré.");
       } catch (err) {
         setError(err instanceof Error ? err.message : "La génération a échoué.");
+        retry.start();
       } finally {
         setLoading(false);
       }
     },
-    [kind, prompt, style],
+    [applyFromResponse, kind, prompt, style, retry],
   );
 
   // Demande transmise depuis le site vitrine : pré-remplit et lance la génération.
@@ -196,6 +206,7 @@ export function CreationsView() {
           </p>
         </div>
         <div className="creation-header-stats">
+          <CreditsPill credits={credits} />
           <span>
             <strong>{results.length}</strong>
             créations dans cette session
@@ -283,10 +294,14 @@ export function CreationsView() {
             </div>
           )}
 
+          {retry.active && !loading ? (
+            <RetryCountdown active={retry.active} seconds={retry.remainingSeconds} />
+          ) : null}
+
           <button
             type="button"
             className="creation-generate"
-            disabled={loading}
+            disabled={loading || retry.active}
             onClick={() => void generate()}
           >
             {loading ? (

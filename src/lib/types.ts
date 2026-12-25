@@ -2,6 +2,7 @@
  * Types partagés entre le client et le serveur.
  * Aucun import serveur ici — ce fichier est importable côté client.
  */
+import type { DailyCredits } from "./credits";
 
 export type AssistantType = "atelier" | "clinique" | "gameplay" | "mission";
 
@@ -539,6 +540,8 @@ export interface UserPreferences {
   builtinModel?: BuiltinModelId;
   /** Consignes personnelles et retours utilisés pour personnaliser les réponses. */
   lunaLearning?: LunaLearning;
+  /** Compteur quotidien de crédits IA (champ réservé, géré côté serveur). */
+  credits?: DailyCredits;
 }
 
 export const DEFAULT_PREFERENCES: UserPreferences = {

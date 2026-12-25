@@ -8,6 +8,7 @@
   "permissions": [
     "core:default",
     "allow-app-info",
+    "allow-open-external-url",
     "allow-studio-probe",
     "allow-studio-call-tool"
   ]

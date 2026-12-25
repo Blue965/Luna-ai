@@ -29,7 +29,15 @@ import {
   getConnectionByPairingCode, heartbeat, isAlive, pendingCommands, pruneOldLogs, pushLogs,
 } from "@/server/studio-bridge";
 import { buildStudioPluginSource } from "@/server/studio-plugin-source";
-import { parsePreferences } from "@/server/preferences";
+import { mergePreferences, parsePreferences } from "@/server/preferences";
+import {
+  consumeCredits,
+  creditsPayload,
+  getCredits,
+  quotaResponse,
+  refundCredits,
+  withCreditHeaders,
+} from "@/server/credits";
 import type {
   AppPublicConfig, AssistantType, ConversationDetail, ConversationSummary, CreationResult, DiagnosisResult,
   GameplayReply, GenerationResult, MissionChatResponse, MissionHistory, ScriptLevel, UserPreferences,
@@ -153,16 +161,18 @@ export async function generate(request: Request): Promise<Response> {
   if ("response" in parsed) return parsed.response;
   const input = parsed.data;
   const rl = limited(`atelier:${user.id}`, "générations"); if (rl) return rl;
+  const debit = await consumeCredits(user.id, "generation", user.preferences);
+  if (!debit.ok) return quotaResponse(debit);
   const description = sanitizeUserContent(input.description);
   const userContent = `<demande_utilisateur>\nDescription : ${description}\nType de script : ${input.scriptType}\nNiveau : ${LEVEL_LABEL[input.level]}\nPriorité : ${input.focus}\n</demande_utilisateur>\n\nRéponds uniquement avec l'objet JSON demandé dans tes instructions.`;
   const prefs = parsePreferences(JSON.stringify(user.preferences ?? {}));
   let ai;
   try {
     ai = await callLuna(getSystemPrompt("atelier", userContent, prefs.lunaLearning), [{ role: "user", content: userContent }], prefs.builtinModel);
-  } catch (e) { return aiError(e); }
+  } catch (e) { await refundCredits(user.id, "generation"); return aiError(e); }
   const json = extractJsonObject<Record<string, unknown>>(ai.content);
   const script = typeof json?.script === "string" && json.script.trim() ? json.script : null;
-  if (!script) return jsonError(502, "La réponse du modèle est incomplète. Réessaie.", "AI_PARSE_ERROR");
+  if (!script) { await refundCredits(user.id, "generation"); return jsonError(502, "La réponse du modèle est incomplète. Réessaie.", "AI_PARSE_ERROR"); }
   const result: GenerationResult = {
     conversationId: "", script,
     explication: asStr(json?.explication, "Explication indisponible."),
@@ -175,7 +185,7 @@ export async function generate(request: Request): Promise<Response> {
       { role: "user", content: `[${input.scriptType} · ${LEVEL_LABEL[input.level]} · ${input.focus}]\n${description}` },
       { role: "assistant", content: JSON.stringify({ script: result.script, explication: result.explication, emplacement: result.emplacement, remarques: result.remarques }) },
     ]);
-  return Response.json({ ...result, conversationId: id });
+  return withCreditHeaders(Response.json({ ...result, conversationId: id }), debit.credits);
 }
 
 /* ------------------------------ Clinique ---------------------------- */
@@ -187,6 +197,8 @@ export async function debug(request: Request): Promise<Response> {
   if ("response" in parsed) return parsed.response;
   const input = parsed.data;
   const rl = limited(`clinique:${user.id}`, "analyses"); if (rl) return rl;
+  const debit = await consumeCredits(user.id, "diagnosis", user.preferences);
+  if (!debit.ok) return quotaResponse(debit);
   const code = sanitizeUserContent(input.code);
   const errorMessage = sanitizeUserContent(input.errorMessage);
   const context = input.context ? sanitizeUserContent(input.context) : "";
@@ -195,10 +207,10 @@ export async function debug(request: Request): Promise<Response> {
   let ai;
   try {
     ai = await callLuna(getSystemPrompt("clinique", userContent, prefs.lunaLearning), [{ role: "user", content: userContent }], prefs.builtinModel);
-  } catch (e) { return aiError(e); }
+  } catch (e) { await refundCredits(user.id, "diagnosis"); return aiError(e); }
   const json = extractJsonObject<Record<string, unknown>>(ai.content);
   const codeCorrige = typeof json?.codeCorrige === "string" && json.codeCorrige.trim() ? json.codeCorrige : null;
-  if (!codeCorrige) return jsonError(502, "La réponse du modèle est incomplète. Réessaie.", "AI_PARSE_ERROR");
+  if (!codeCorrige) { await refundCredits(user.id, "diagnosis"); return jsonError(502, "La réponse du modèle est incomplète. Réessaie.", "AI_PARSE_ERROR"); }
   const result: DiagnosisResult = {
     conversationId: "", diagnostic: asStr(json?.diagnostic, "Diagnostic indisponible."),
     causeProbable: asStr(json?.causeProbable, "Cause non identifiée."), codeCorrige,
@@ -211,7 +223,7 @@ export async function debug(request: Request): Promise<Response> {
       { role: "user", content: `Erreur : ${errorMessage}\n${context ? `Contexte : ${context}\n` : ""}\n\`\`\`lua\n${code}\n\`\`\`` },
       { role: "assistant", content: JSON.stringify({ diagnostic: result.diagnostic, causeProbable: result.causeProbable, codeCorrige: result.codeCorrige, explication: result.explication, emplacement: result.emplacement, conseils: result.conseils }) },
     ]);
-  return Response.json({ ...result, conversationId: id });
+  return withCreditHeaders(Response.json({ ...result, conversationId: id }), debit.credits);
 }
 
 /* ------------------------------ Gameplay ---------------------------- */
@@ -232,11 +244,13 @@ export async function gameplay(request: Request): Promise<Response> {
     conversationId = conv.id;
     history = (await lastMessages(conv.id, 12)).reverse().map((m) => ({ role: m.role === "assistant" ? "assistant" : "user", content: m.content }));
   }
+  const debit = await consumeCredits(user.id, "gameplay", user.preferences);
+  if (!debit.ok) return quotaResponse(debit);
   const prefs = parsePreferences(JSON.stringify(user.preferences ?? {}));
   let ai;
   try {
     ai = await callLuna(getSystemPrompt("gameplay", message, prefs.lunaLearning), [...history, { role: "user", content: message }], prefs.builtinModel);
-  } catch (e) { return aiError(e); }
+  } catch (e) { await refundCredits(user.id, "gameplay"); return aiError(e); }
   const pair = [{ role: "user", content: message }, { role: "assistant", content: ai.content }];
   if (!conversationId) {
     conversationId = await createConversation(user.id, "gameplay", message.slice(0, 60) + (message.length > 60 ? "…" : ""), { provider: ai.provider, demo: ai.demo }, pair);
@@ -244,7 +258,7 @@ export async function gameplay(request: Request): Promise<Response> {
     await addMessages(conversationId, pair);
   }
   const reply: GameplayReply = { conversationId, reply: ai.content, provider: ai.provider, demo: ai.demo };
-  return Response.json(reply);
+  return withCreditHeaders(Response.json(reply), debit.credits);
 }
 
 /* ------------------------------ Créations visuelles ----------------- */
@@ -256,11 +270,13 @@ export async function creation(request: Request): Promise<Response> {
   if ("response" in parsed) return parsed.response;
   const input = parsed.data;
   const rl = limited(`creations:${user.id}`, "créations visuelles"); if (rl) return rl;
+  const debit = await consumeCredits(user.id, "creation", user.preferences);
+  if (!debit.ok) return quotaResponse(debit);
   const prompt = sanitizeUserContent(input.prompt);
   let generated: { image: string; fullPrompt: string };
   try {
     generated = await generateCreationImage(prompt, input.kind, input.style);
-  } catch (e) { return aiError(e); }
+  } catch (e) { await refundCredits(user.id, "creation"); return aiError(e); }
   const result: CreationResult = {
     id: crypto.randomUUID(),
     kind: input.kind,
@@ -269,7 +285,21 @@ export async function creation(request: Request): Promise<Response> {
     image: generated.image,
     createdAt: now(),
   };
-  return Response.json(result, { headers: { "Cache-Control": "private, no-store" } });
+  return withCreditHeaders(
+    Response.json(result, { headers: { "Cache-Control": "private, no-store" } }),
+    debit.credits,
+  );
+}
+
+/* ------------------------------ Crédits ----------------------------- */
+
+export async function creditsGet(request: Request): Promise<Response> {
+  const auth = await requireUser(request);
+  if ("response" in auth) return auth.response;
+  const status = await getCredits(auth.user.id, auth.user.preferences);
+  return Response.json(creditsPayload(status), {
+    headers: { "Cache-Control": "private, no-store" },
+  });
 }
 
 /* ------------------------------ Mission ----------------------------- */
@@ -345,14 +375,17 @@ export async function missionPost(request: Request): Promise<Response> {
   const answeredQuestions = answers != null || extractAnswerPayloads(rawMessage).length > 0;
   const userMessage = displayUserContent(message) || displayUserContent(rawMessage) || rawMessage;
   const questionMode = input.questionMode === true && !answeredQuestions;
-  let conversationId: string;
+  let conversationId: string | null = null;
   let history: AiMessage[] = [];
   if (input.conversationId) {
     const conv = await ownedConversation(input.conversationId, user.id);
     if (!conv) return jsonError(404, "Conversation introuvable.", "NOT_FOUND");
     conversationId = conv.id;
     history = cleanHistory(await lastMessages(conv.id, 14));
-  } else {
+  }
+  const debit = await consumeCredits(user.id, "mission", user.preferences);
+  if (!debit.ok) return quotaResponse(debit);
+  if (!conversationId) {
     conversationId = await createConversation(user.id, "mission", userMessage.slice(0, 60) + (userMessage.length > 60 ? "…" : ""), null, []);
   }
   await addMessages(conversationId, [{ role: "user", content: message }]);
@@ -363,27 +396,37 @@ export async function missionPost(request: Request): Promise<Response> {
     let turn;
     try {
       turn = await runMissionTurn({ userId: user.id, conversationId, history, userMessage, thinkingMode: input.thinkingMode, questionMode, builtinModel, learning: prefs.lunaLearning });
-    } catch (e) { return aiError(e); }
-    return finishTurn(conversationId, turnStart, turn, false);
+    } catch (e) { await refundCredits(user.id, "mission"); return aiError(e); }
+    try {
+      const response = await finishTurn(conversationId, turnStart, turn, false);
+      return withCreditHeaders(response, debit.credits);
+    } catch (e) { await refundCredits(user.id, "mission"); return aiError(e); }
   }
-  return sseResponse(async (send) => {
-    send({ type: "conversation", conversationId });
+  const stream = sseResponse(async (send) => {
+    send({ type: "conversation", conversationId: conversationId as string });
     let turn;
     try {
       turn = await runMissionTurn(
-        { userId: user.id, conversationId, history, userMessage, thinkingMode: input.thinkingMode, questionMode, builtinModel, learning: prefs.lunaLearning },
+        { userId: user.id, conversationId: conversationId as string, history, userMessage, thinkingMode: input.thinkingMode, questionMode, builtinModel, learning: prefs.lunaLearning },
         {
           onDelta: (text) => send({ type: "delta", text }),
           onActivity: (activity) => send({ type: "activity", activity }),
         }
       );
     } catch (e) {
+      await refundCredits(user.id, "mission");
       send({ type: "error", error: aiErrorMessage(e) });
       return;
     }
-    const data = await completeTurn(conversationId, turnStart, turn, false);
-    send({ type: "done", data });
+    try {
+      const data = await completeTurn(conversationId as string, turnStart, turn, false);
+      send({ type: "done", data });
+    } catch (e) {
+      await refundCredits(user.id, "mission");
+      send({ type: "error", error: aiErrorMessage(e) });
+    }
   });
+  return withCreditHeaders(stream, debit.credits);
 }
 
 export async function missionPlan(request: Request): Promise<Response> {
@@ -399,6 +442,8 @@ export async function missionPlan(request: Request): Promise<Response> {
   if (plan.status !== "proposed") return jsonError(409, "Ce plan a déjà été traité.", "PLAN_ALREADY_HANDLED");
   const accepted = action === "accept";
   const cleanFeedback = feedback ? sanitizeUserContent(feedback) : "";
+  const debit = await consumeCredits(user.id, "mission_plan", user.preferences);
+  if (!debit.ok) return quotaResponse(debit);
   const userMessage = accepted ? `[Système] Plan accepté : ${plan.title}` : `[Système] Plan refusé : ${plan.title}${cleanFeedback ? ` — commentaire : ${cleanFeedback}` : ""}`;
   await supabaseAdmin.from("action_plans").update({ status: accepted ? "accepted" : "refused", updated_at: now() }).eq("id", plan.id);
   const history = cleanHistory(await lastMessages(conversationId, 12));
@@ -416,11 +461,18 @@ export async function missionPlan(request: Request): Promise<Response> {
     } catch (e) {
       // L'exécution a échoué : le plan ne doit pas rester bloqué « en cours ».
       if (accepted) await supabaseAdmin.from("action_plans").update({ status: "cancelled", updated_at: now() }).eq("id", plan.id).eq("status", "accepted");
+      await refundCredits(user.id, "mission_plan");
       return aiError(e);
     }
-    return finishTurn(conversationId, turnStart, turn, true);
+    try {
+      const response = await finishTurn(conversationId, turnStart, turn, true);
+      return withCreditHeaders(response, debit.credits);
+    } catch (e) {
+      await refundCredits(user.id, "mission_plan");
+      return aiError(e);
+    }
   }
-  return sseResponse(async (send) => {
+  const stream = sseResponse(async (send) => {
     send({ type: "conversation", conversationId });
     let turn;
     try {
@@ -433,12 +485,19 @@ export async function missionPlan(request: Request): Promise<Response> {
       );
     } catch (e) {
       if (accepted) await supabaseAdmin.from("action_plans").update({ status: "cancelled", updated_at: now() }).eq("id", plan.id).eq("status", "accepted");
+      await refundCredits(user.id, "mission_plan");
       send({ type: "error", error: aiErrorMessage(e) });
       return;
     }
-    const data = await completeTurn(conversationId, turnStart, turn, true);
-    send({ type: "done", data });
+    try {
+      const data = await completeTurn(conversationId, turnStart, turn, true);
+      send({ type: "done", data });
+    } catch (e) {
+      await refundCredits(user.id, "mission_plan");
+      send({ type: "error", error: aiErrorMessage(e) });
+    }
   });
+  return withCreditHeaders(stream, debit.credits);
 }
 
 export async function missionPlans(request: Request): Promise<Response> {
@@ -601,14 +660,16 @@ export async function preferencesPatch(request: Request): Promise<Response> {
   const parsed = await readJsonBody(request, preferencesSchema);
   if ("response" in parsed) return parsed.response;
   // L'apprentissage est géré par /api/user/learning : on le préserve toujours.
+  // Les champs réservés (credits, handoff OAuth desktop) sont fusionnés sans perte.
   const current = parsePreferences(JSON.stringify(auth.user.preferences ?? {}));
-  const next: UserPreferences = {
+  const patch: Partial<UserPreferences> = {
     ...parsed.data,
-    builtinModel: parsed.data.builtinModel as UserPreferences["builtinModel"],
     lunaLearning: current.lunaLearning,
   };
-  await supabaseAdmin.from("profiles").update({ preferences: next as never, updated_at: now() }).eq("id", auth.user.id);
-  return Response.json({ ok: true, preferences: next });
+  if (patch.builtinModel === undefined) delete patch.builtinModel;
+  const merged = mergePreferences(auth.user.preferences, patch);
+  await supabaseAdmin.from("profiles").update({ preferences: merged as never, updated_at: now() }).eq("id", auth.user.id);
+  return Response.json({ ok: true, preferences: parsePreferences(merged) });
 }
 
 /** Ajoute/retire une consigne apprise ou enregistre un retour utile/inutile. */
@@ -652,9 +713,9 @@ export async function learningPost(request: Request): Promise<Response> {
       notUseful: learning.notUseful + (input.useful ? 0 : 1),
     };
   }
-  const nextPrefs: UserPreferences = { ...current, lunaLearning: next };
+  const merged = mergePreferences(auth.user.preferences, { lunaLearning: next });
   const { error } = await supabaseAdmin.from("profiles")
-    .update({ preferences: nextPrefs as never, updated_at: now() })
+    .update({ preferences: merged as never, updated_at: now() })
     .eq("id", auth.user.id);
   if (error) return jsonError(500, "Impossible d'enregistrer l'apprentissage.", "LEARNING_SAVE_FAILED");
   return Response.json({ ok: true, learning: next });

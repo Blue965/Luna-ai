@@ -14,7 +14,21 @@ export const ROBLOX_OAUTH_TICKET_COOKIE = "luna_roblox_ticket";
 export const ROBLOX_OAUTH_COOKIE_PATH = "/api/auth/roblox";
 export const ROBLOX_OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
 export const ROBLOX_OAUTH_TICKET_TTL_SECONDS = 120;
+export const ROBLOX_DESKTOP_HANDOFF_TTL_MS = 180 * 1000;
 export const ROBLOX_SYNTHETIC_EMAIL_DOMAIN = "luna-studio-ai.vercel.app";
+
+/** Secret 256 bits transmis par Luna Desktop (base64url, 43 caractères). */
+export const DESKTOP_AUTH_CHALLENGE_PATTERN = /^[A-Za-z0-9_-]{43}$/;
+
+export function isValidDesktopChallenge(value: unknown): value is string {
+  return typeof value === "string" && DESKTOP_AUTH_CHALLENGE_PATTERN.test(value);
+}
+
+/** Empreinte SHA-256 base64url du challenge desktop (jamais le secret en clair). */
+export async function hashDesktopChallenge(challenge: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(challenge));
+  return base64UrlEncode(new Uint8Array(digest));
+}
 
 export type RobloxEnv = Record<string, string | undefined>;
 
@@ -138,19 +152,63 @@ interface OAuthStatePayload {
   state: string;
   verifier: string;
   issuedAt: number;
+  desktopHash?: string;
 }
 
 export function encodeOAuthStateCookie(
   state: string,
   codeVerifier: string,
   now: number = Date.now(),
+  desktopHash?: string | null,
 ): string {
   const payload: OAuthStatePayload = { state, verifier: codeVerifier, issuedAt: now };
+  if (desktopHash && DESKTOP_AUTH_CHALLENGE_PATTERN.test(desktopHash)) {
+    payload.desktopHash = desktopHash;
+  }
   return base64UrlEncode(new TextEncoder().encode(JSON.stringify(payload)));
 }
 
+function decodeOAuthStatePayload(cookieValue: string | null | undefined): OAuthStatePayload | null {
+  if (!cookieValue) return null;
+  try {
+    const decoded = new TextDecoder().decode(base64UrlDecode(cookieValue));
+    const parsed: unknown = JSON.parse(decoded);
+    if (!parsed || typeof parsed !== "object") return null;
+    const data = parsed as Record<string, unknown>;
+    if (
+      typeof data.state !== "string" ||
+      !data.state ||
+      typeof data.verifier !== "string" ||
+      data.verifier.length < 43 ||
+      typeof data.issuedAt !== "number" ||
+      !Number.isFinite(data.issuedAt)
+    ) {
+      return null;
+    }
+    const payload: OAuthStatePayload = {
+      state: data.state,
+      verifier: data.verifier,
+      issuedAt: data.issuedAt,
+    };
+    if (typeof data.desktopHash === "string" && DESKTOP_AUTH_CHALLENGE_PATTERN.test(data.desktopHash)) {
+      payload.desktopHash = data.desktopHash;
+    }
+    return payload;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Lit uniquement l'empreinte desktop du cookie d'état, sans valider l'état.
+ * Sert à rediriger proprement les erreurs OAuth vers le parcours desktop.
+ */
+export function peekOAuthStateDesktopHash(cookieValue: string | null | undefined): string | null {
+  return decodeOAuthStatePayload(cookieValue)?.desktopHash ?? null;
+}
+
 export type OAuthStateValidation =
-  | { ok: true; codeVerifier: string; state: string }
+  | { ok: true; codeVerifier: string; state: string; desktopHash?: string }
   | { ok: false; reason: "missing" | "invalid" | "expired" | "state_mismatch" };
 
 function constantTimeEqual(a: string, b: string): boolean {
@@ -168,33 +226,21 @@ export function validateOAuthStateCookie(
   now: number = Date.now(),
 ): OAuthStateValidation {
   if (!cookieValue) return { ok: false, reason: "missing" };
-  let payload: OAuthStatePayload;
-  try {
-    const decoded = new TextDecoder().decode(base64UrlDecode(cookieValue));
-    const parsed: unknown = JSON.parse(decoded);
-    if (!parsed || typeof parsed !== "object") return { ok: false, reason: "invalid" };
-    const data = parsed as Record<string, unknown>;
-    if (
-      typeof data.state !== "string" ||
-      !data.state ||
-      typeof data.verifier !== "string" ||
-      data.verifier.length < 43 ||
-      typeof data.issuedAt !== "number" ||
-      !Number.isFinite(data.issuedAt)
-    ) {
-      return { ok: false, reason: "invalid" };
-    }
-    payload = { state: data.state, verifier: data.verifier, issuedAt: data.issuedAt };
-  } catch {
-    return { ok: false, reason: "invalid" };
-  }
+  const payload = decodeOAuthStatePayload(cookieValue);
+  if (!payload) return { ok: false, reason: "invalid" };
 
   const age = now - payload.issuedAt;
   if (age > ROBLOX_OAUTH_STATE_TTL_MS || age < -10_000) return { ok: false, reason: "expired" };
   if (!returnedState || !constantTimeEqual(payload.state, returnedState)) {
     return { ok: false, reason: "state_mismatch" };
   }
-  return { ok: true, codeVerifier: payload.verifier, state: payload.state };
+  const result: { ok: true; codeVerifier: string; state: string; desktopHash?: string } = {
+    ok: true,
+    codeVerifier: payload.verifier,
+    state: payload.state,
+  };
+  if (payload.desktopHash) result.desktopHash = payload.desktopHash;
+  return result;
 }
 
 /* ----------------------------- Cookies ------------------------------ */

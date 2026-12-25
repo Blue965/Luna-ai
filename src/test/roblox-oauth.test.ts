@@ -7,6 +7,15 @@ const clerkMocks = vi.hoisted(() => ({
   createSignInToken: vi.fn(),
 }));
 
+const handoffMocks = vi.hoisted(() => ({
+  storeDesktopHandoff: vi.fn(),
+  consumeDesktopHandoff: vi.fn(),
+}));
+
+const authMocks = vi.hoisted(() => ({
+  ensureProfile: vi.fn(),
+}));
+
 vi.mock("@clerk/tanstack-react-start/server", () => ({
   clerkClient: () => ({
     users: {
@@ -18,7 +27,11 @@ vi.mock("@clerk/tanstack-react-start/server", () => ({
   }),
 }));
 
+vi.mock("@/server/desktop-handoff", () => handoffMocks);
+vi.mock("@/server/auth", () => authMocks);
+
 import {
+  DESKTOP_AUTH_CHALLENGE_PATTERN,
   buildRobloxAuthorizeUrl,
   createCodeChallenge,
   createPkcePair,
@@ -26,9 +39,12 @@ import {
   exchangeRobloxCode,
   fetchRobloxUserInfo,
   getRobloxOAuthConfig,
+  hashDesktopChallenge,
   isRobloxOAuthConfigured,
+  isValidDesktopChallenge,
   normalizeRobloxProfile,
   parseCookieHeader,
+  peekOAuthStateDesktopHash,
   serializeCookie,
   syntheticEmailForRoblox,
   validateOAuthStateCookie,
@@ -37,7 +53,12 @@ import {
   ROBLOX_OAUTH_TICKET_COOKIE,
   ROBLOX_OAUTH_TICKET_TTL_SECONDS,
 } from "@/server/roblox-oauth";
-import { robloxOAuthCallback, robloxOAuthStart, robloxOAuthTicket } from "@/server/roblox-auth";
+import {
+  robloxDesktopHandoff,
+  robloxOAuthCallback,
+  robloxOAuthStart,
+  robloxOAuthTicket,
+} from "@/server/roblox-auth";
 
 const ENV = {
   ROBLOX_OAUTH_CLIENT_ID: "client-123",
@@ -131,6 +152,43 @@ describe("PKCE and state", () => {
     expect(validateOAuthStateCookie(null, "state-abc", now)).toEqual({ ok: false, reason: "missing" });
     expect(validateOAuthStateCookie("not-base64!", "state-abc", now)).toEqual({ ok: false, reason: "invalid" });
     expect(validateOAuthStateCookie(encodeOAuthStateCookie("", "short", now), "", now)).toEqual({ ok: false, reason: "invalid" });
+  });
+
+  it("validates the desktop challenge format and hashes it without exposing the secret", async () => {
+    const challenge = "A".repeat(43);
+    expect(DESKTOP_AUTH_CHALLENGE_PATTERN.test(challenge)).toBe(true);
+    expect(isValidDesktopChallenge(challenge)).toBe(true);
+    expect(isValidDesktopChallenge("short")).toBe(false);
+    expect(isValidDesktopChallenge("A".repeat(44))).toBe(false);
+    expect(isValidDesktopChallenge("A".repeat(42) + "!")).toBe(false);
+    expect(isValidDesktopChallenge(null)).toBe(false);
+    const hash = await hashDesktopChallenge(challenge);
+    expect(hash).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(hash).not.toBe(challenge);
+    expect(await hashDesktopChallenge(challenge)).toBe(hash);
+    expect(await hashDesktopChallenge("B".repeat(43))).not.toBe(hash);
+  });
+
+  it("keeps the desktop handoff hash in the OAuth state cookie", () => {
+    const now = 1_700_000_000_000;
+    const desktopHash = "d".repeat(43);
+    const cookie = encodeOAuthStateCookie("state-abc", "v".repeat(43), now, desktopHash);
+    expect(peekOAuthStateDesktopHash(cookie)).toBe(desktopHash);
+    expect(validateOAuthStateCookie(cookie, "state-abc", now + 1000)).toEqual({
+      ok: true,
+      codeVerifier: "v".repeat(43),
+      state: "state-abc",
+      desktopHash,
+    });
+    const webCookie = encodeOAuthStateCookie("state-abc", "v".repeat(43), now);
+    expect(peekOAuthStateDesktopHash(webCookie)).toBeNull();
+    expect(validateOAuthStateCookie(webCookie, "state-abc", now)).toEqual({
+      ok: true,
+      codeVerifier: "v".repeat(43),
+      state: "state-abc",
+    });
+    const invalidHash = encodeOAuthStateCookie("state-abc", "v".repeat(43), now, "too-short");
+    expect(peekOAuthStateDesktopHash(invalidHash)).toBeNull();
   });
 
   it("builds the Roblox authorization URL with S256 and openid profile scopes", () => {
@@ -283,6 +341,9 @@ describe("Roblox OAuth routes", () => {
     clerkMocks.updateUserMetadata.mockReset();
     clerkMocks.createUser.mockReset();
     clerkMocks.createSignInToken.mockReset();
+    handoffMocks.storeDesktopHandoff.mockReset();
+    handoffMocks.consumeDesktopHandoff.mockReset();
+    authMocks.ensureProfile.mockReset();
   });
 
   afterEach(() => {
@@ -477,6 +538,168 @@ describe("Roblox OAuth routes", () => {
       }),
     );
     expect(accountFailure.headers.get("location")).toBe("https://luna.test/auth/roblox/complete?error=account_unavailable");
+  });
+
+  it("desktop start stores only the challenge hash and rejects malformed challenges", async () => {
+    const challenge = "C".repeat(43);
+    const response = await robloxOAuthStart(
+      new Request(`https://luna.test/api/auth/roblox/start?desktop=${challenge}`),
+    );
+    expect(response.status).toBe(302);
+    const location = new URL(response.headers.get("location")!);
+    expect(location.origin + location.pathname).toBe("https://apis.roblox.com/oauth/v1/authorize");
+    const setCookie = response.headers.get("set-cookie") ?? "";
+    const [name, value] = cookiePair(setCookie);
+    expect(name).toBe(STATE_COOKIE);
+    const expectedHash = await hashDesktopChallenge(challenge);
+    expect(peekOAuthStateDesktopHash(value)).toBe(expectedHash);
+    expect(value).not.toContain(challenge);
+    const validation = validateOAuthStateCookie(value, location.searchParams.get("state")!);
+    expect(validation).toMatchObject({ ok: true, desktopHash: expectedHash });
+
+    const invalid = await robloxOAuthStart(
+      new Request("https://luna.test/api/auth/roblox/start?desktop=not-valid"),
+    );
+    expect(invalid.status).toBe(302);
+    expect(invalid.headers.get("location")).toBe(
+      "https://luna.test/auth/roblox/complete?desktop=1&error=invalid_desktop",
+    );
+    const cleared = invalid.headers.get("set-cookie") ?? "";
+    expect(cleared).toContain(`${STATE_COOKIE}=;`);
+    expect(cleared).toContain("Max-Age=0");
+  });
+
+  it("desktop callback deposits a one-time handoff instead of setting a ticket cookie", async () => {
+    const challenge = "D".repeat(43);
+    const desktopHash = await hashDesktopChallenge(challenge);
+    const state = "state-desktop";
+    const cookie = encodeOAuthStateCookie(state, "v".repeat(43), Date.now(), desktopHash);
+    clerkMocks.getUserList.mockResolvedValue({
+      data: [{ id: "user_desktop", externalId: "4242" }],
+    });
+    clerkMocks.updateUserMetadata.mockResolvedValue({});
+    clerkMocks.createSignInToken.mockResolvedValue({ token: "ticket_desktop" });
+    authMocks.ensureProfile.mockResolvedValue({ id: "user_desktop" });
+    handoffMocks.storeDesktopHandoff.mockResolvedValue(true);
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes("/oauth/v1/token")) {
+          return new Response(JSON.stringify({ access_token: "roblox-token" }), { status: 200 });
+        }
+        return new Response(
+          JSON.stringify({ sub: "4242", preferred_username: "desktopper", nickname: "Desktop" }),
+          { status: 200 },
+        );
+      }),
+    );
+
+    const response = await robloxOAuthCallback(
+      new Request(`https://luna.test/api/auth/roblox/callback?code=code-d&state=${state}`, {
+        headers: { cookie: `${STATE_COOKIE}=${cookie}` },
+      }),
+    );
+
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe(
+      "https://luna.test/auth/roblox/complete?desktop=1",
+    );
+    expect(authMocks.ensureProfile).toHaveBeenCalledWith(
+      "user_desktop",
+      null,
+      expect.objectContaining({ pseudo: "desktopper", full_name: "Desktop" }),
+    );
+    expect(handoffMocks.storeDesktopHandoff).toHaveBeenCalledWith(
+      "user_desktop",
+      desktopHash,
+      "ticket_desktop",
+    );
+    const setCookies = response.headers.getSetCookie();
+    expect(setCookies.some((c) => c.startsWith(`${TICKET_COOKIE}=`))).toBe(false);
+    expect(setCookies.some((c) => c.startsWith(`${STATE_COOKIE}=;`))).toBe(true);
+
+    handoffMocks.storeDesktopHandoff.mockResolvedValueOnce(false);
+    const failed = await robloxOAuthCallback(
+      new Request(`https://luna.test/api/auth/roblox/callback?code=code-d&state=${state}`, {
+        headers: { cookie: `${STATE_COOKIE}=${cookie}` },
+      }),
+    );
+    expect(failed.headers.get("location")).toBe(
+      "https://luna.test/auth/roblox/complete?desktop=1&error=desktop_handoff_failed",
+    );
+  });
+
+  it("desktop callback errors keep the desktop completion mode", async () => {
+    const desktopHash = "e".repeat(43);
+    const cookie = encodeOAuthStateCookie("state-d", "v".repeat(43), Date.now(), desktopHash);
+    const denied = await robloxOAuthCallback(
+      new Request("https://luna.test/api/auth/roblox/callback?error=access_denied", {
+        headers: { cookie: `${STATE_COOKIE}=${cookie}` },
+      }),
+    );
+    expect(denied.headers.get("location")).toBe(
+      "https://luna.test/auth/roblox/complete?desktop=1&error=denied",
+    );
+  });
+
+  it("desktop handoff endpoint validates the challenge, consumes once, and disables caching", async () => {
+    const challenge = "F".repeat(43);
+    const invalidBody = await robloxDesktopHandoff(
+      new Request("https://luna.test/api/auth/roblox/desktop-handoff", {
+        method: "POST",
+        body: "not-json",
+      }),
+    );
+    expect(invalidBody.status).toBe(400);
+    expect(invalidBody.headers.get("cache-control")).toContain("no-store");
+
+    const invalidChallenge = await robloxDesktopHandoff(
+      new Request("https://luna.test/api/auth/roblox/desktop-handoff", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ challenge: "short" }),
+      }),
+    );
+    expect(invalidChallenge.status).toBe(400);
+    expect(handoffMocks.consumeDesktopHandoff).not.toHaveBeenCalled();
+
+    handoffMocks.consumeDesktopHandoff.mockResolvedValueOnce(null);
+    const pending = await robloxDesktopHandoff(
+      new Request("https://luna.test/api/auth/roblox/desktop-handoff", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ challenge }),
+      }),
+    );
+    expect(pending.status).toBe(404);
+    expect(pending.headers.get("cache-control")).toContain("no-store");
+    await expect(pending.json()).resolves.toMatchObject({ code: "PENDING" });
+
+    handoffMocks.consumeDesktopHandoff.mockResolvedValueOnce("ticket_once");
+    const ready = await robloxDesktopHandoff(
+      new Request("https://luna.test/api/auth/roblox/desktop-handoff", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ challenge }),
+      }),
+    );
+    expect(ready.status).toBe(200);
+    expect(ready.headers.get("cache-control")).toContain("no-store");
+    await expect(ready.json()).resolves.toEqual({ ticket: "ticket_once" });
+    expect(handoffMocks.consumeDesktopHandoff).toHaveBeenLastCalledWith(challenge);
+
+    handoffMocks.consumeDesktopHandoff.mockRejectedValueOnce(new Error("db down"));
+    const unavailable = await robloxDesktopHandoff(
+      new Request("https://luna.test/api/auth/roblox/desktop-handoff", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ challenge }),
+      }),
+    );
+    expect(unavailable.status).toBe(503);
+    await expect(unavailable.json()).resolves.toMatchObject({ code: "HANDOFF_UNAVAILABLE" });
   });
 
   it("ticket endpoint returns the ticket once and clears the cookie", async () => {

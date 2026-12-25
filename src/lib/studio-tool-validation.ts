@@ -81,6 +81,23 @@ export const insertScriptsSchema = z.object({
 
 export const MUTATING_STUDIO_TOOLS = new Set(["studio_inserer_script", "studio_inserer_scripts", "studio_multi_edit", "studio_execute_luau", "studio_creer_objets"]);
 
+const STUDIO_SERVICES = ["Workspace", "ReplicatedStorage", "ServerScriptService", "ServerStorage", "StarterGui", "StarterPack", "StarterPlayer", "Lighting", "SoundService"] as const;
+
+export const searchInstancesSchema = z.object({
+  requete: z.string().trim().max(120).optional(),
+  classe: z.string().trim().max(60).optional(),
+  service: z.enum(STUDIO_SERVICES).optional(),
+  racine: studioPathSchema.optional(),
+  scriptsSeulement: z.boolean().optional(),
+  max: z.number().int().min(1).max(80).optional(),
+}).strict();
+
+export const inspectInstanceSchema = z.object({
+  chemin: studioPathSchema,
+}).strict();
+
+export const auditPlaceSchema = z.object({}).strict();
+
 /** Exact matches only: an outdated/ambiguous source must never be overwritten. */
 export function exactReplacement(source: string, oldText: string, newText: string): string | null {
   const index = source.indexOf(oldText);

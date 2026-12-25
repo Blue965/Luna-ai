@@ -84,6 +84,16 @@ export async function callStudioTool(
   });
 }
 
+/** Ouvre une URL http(s) dans le navigateur système (hors WebView Tauri). */
+export async function openExternalUrl(url: string): Promise<void> {
+  const invoke = getDesktopInvoke();
+  if (!invoke) {
+    window.open(url, "_blank", "noopener,noreferrer");
+    return;
+  }
+  await invoke<void>("open_external_url", { url });
+}
+
 export function normalizeDesktopError(error: unknown): string {
   if (typeof error === "string") return error;
   if (error instanceof Error) return error.message;

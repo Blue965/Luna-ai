@@ -15,6 +15,10 @@ import { LuauEditor } from "@/components/luna/luau-highlighter";
 import { MarkdownContent } from "@/components/luna/markdown-content";
 import { DemoBadge } from "@/components/luna/demo-badge";
 import { ModelIndicator } from "@/components/luna/model-indicator";
+import { CreditsPill } from "@/components/luna/credits-pill";
+import { RetryCountdown } from "@/components/luna/retry-countdown";
+import { useDailyCredits } from "@/hooks/use-credits";
+import { useRetryCooldown } from "@/hooks/use-retry-cooldown";
 import { useLunaStore } from "@/hooks/use-luna-store";
 import { toast } from "sonner";
 import { generateSchema } from "@/lib/validation";
@@ -43,6 +47,8 @@ const EXAMPLES: Array<{ label: string; description: string; scriptType: ScriptTy
 
 export function AtelierView() {
   const user = useLunaStore((s) => s.user);
+  const { credits, applyFromResponse } = useDailyCredits();
+  const retry = useRetryCooldown(10_000);
   const [description, setDescription] = useState("");
   const [scriptType, setScriptType] = useState<ScriptType>("Script");
   const [level, setLevel] = useState<ScriptLevel>("intermediaire");
@@ -62,6 +68,7 @@ export function AtelierView() {
   }, [user]);
 
   const generate = useCallback(async () => {
+    if (retry.active) return;
     const parsed = generateSchema.safeParse({ description, scriptType, level, focus });
     if (!parsed.success) {
       setError(parsed.error.issues[0]?.message ?? "Données invalides.");
@@ -76,19 +83,23 @@ export function AtelierView() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(parsed.data),
       });
+      applyFromResponse(response);
       const data = (await response.json()) as GenerationResult & { error?: string };
       if (!response.ok) {
         setError(data.error ?? "La génération a échoué. Réessaie.");
+        retry.start();
         return;
       }
+      retry.clear();
       setResult(data);
       toast.success("Script généré ! Vérifie-le avant de le coller dans Studio.");
     } catch {
       setError("Erreur réseau pendant la génération. Réessaie.");
+      retry.start();
     } finally {
       setLoading(false);
     }
-  }, [description, scriptType, level, focus]);
+  }, [applyFromResponse, description, scriptType, level, focus, retry]);
 
   const copyCode = async () => {
     if (!result) return;
@@ -112,7 +123,7 @@ export function AtelierView() {
     URL.revokeObjectURL(url);
   };
 
-  const canSubmit = description.trim().length >= 10 && !loading;
+  const canSubmit = description.trim().length >= 10 && !loading && !retry.active;
 
   return (
     <div className="mx-auto max-w-6xl px-5 py-8 sm:px-8">
@@ -125,6 +136,7 @@ export function AtelierView() {
           <p className="text-[13px] text-zinc-400">Génération de scripts propres, commentés et optimisés.</p>
         </div>
         <ModelIndicator />
+        <CreditsPill credits={credits} />
       </div>
 
       <div className="mt-8 grid gap-5 lg:grid-cols-[380px_1fr]">
@@ -231,6 +243,8 @@ export function AtelierView() {
               <AlertDescription className="text-[13px]">{error}</AlertDescription>
             </Alert>
           ) : null}
+
+          <RetryCountdown active={retry.active} seconds={retry.remainingSeconds} />
         </section>
 
         {/* Panneau droit : résultat */}
@@ -271,7 +285,7 @@ export function AtelierView() {
                     <Download className="h-3.5 w-3.5" />
                     Télécharger
                   </Button>
-                  <Button variant="outline" size="sm" onClick={generate} disabled={loading} className="h-8 gap-1.5 border-zinc-700 text-zinc-300 hover:bg-zinc-800" aria-label="Régénérer le script">
+                  <Button variant="outline" size="sm" onClick={generate} disabled={loading || retry.active} className="h-8 gap-1.5 border-zinc-700 text-zinc-300 hover:bg-zinc-800" aria-label="Régénérer le script">
                     <RefreshCw className="h-3.5 w-3.5" />
                     Régénérer
                   </Button>

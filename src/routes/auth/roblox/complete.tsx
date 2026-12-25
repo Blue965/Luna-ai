@@ -1,5 +1,5 @@
 import { useClerk, useSignIn } from "@clerk/tanstack-react-start";
-import { Gamepad2, Loader2, ShieldCheck, TriangleAlert } from "lucide-react";
+import { CheckCircle2, Gamepad2, Loader2, ShieldCheck, TriangleAlert } from "lucide-react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { LunaLogo } from "@/components/luna/logo";
@@ -42,6 +42,10 @@ const ERROR_MESSAGES: Record<string, string> = {
     "Ta session Luna n'a pas pu être finalisée. Relance la connexion avec Roblox.",
   unexpected:
     "Une erreur inattendue est survenue pendant la connexion. Relance la connexion avec Roblox.",
+  invalid_desktop:
+    "La demande de connexion depuis Luna Desktop est invalide. Relance la connexion depuis l'application.",
+  desktop_handoff_failed:
+    "La connexion a réussi mais Luna Desktop n'a pas pu récupérer ta session. Relance la connexion depuis l'application.",
 };
 
 function errorMessage(code: string | null): string {
@@ -49,8 +53,11 @@ function errorMessage(code: string | null): string {
 }
 
 export const Route = createFileRoute("/auth/roblox/complete")({
-  validateSearch: (search: Record<string, unknown>): { error?: string } => ({
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { error?: string; desktop?: boolean } => ({
     error: typeof search.error === "string" ? search.error.slice(0, 64) : undefined,
+    desktop: search.desktop === "1" || search.desktop === "true" ? true : undefined,
   }),
   head: () => ({
     meta: [
@@ -65,6 +72,7 @@ export const Route = createFileRoute("/auth/roblox/complete")({
 
 function RobloxOAuthCompletePage() {
   const search = Route.useSearch();
+  const desktop = search.desktop === true;
   const [returnTo] = useState(authReturnPath);
   const initialError = typeof search.error === "string" ? search.error : null;
   const [errorCode, setErrorCode] = useState<string | null>(initialError);
@@ -76,7 +84,7 @@ function RobloxOAuthCompletePage() {
   const startedRef = useRef(false);
 
   useEffect(() => {
-    if (initialError || startedRef.current || !clerk.loaded) return;
+    if (initialError || desktop || startedRef.current || !clerk.loaded) return;
     startedRef.current = true;
 
     void (async () => {
@@ -140,7 +148,7 @@ function RobloxOAuthCompletePage() {
         setPhase("error");
       }
     })();
-  }, [clerk.loaded, initialError, returnTo, signIn]);
+  }, [clerk.loaded, desktop, initialError, returnTo, signIn]);
 
   const isError = phase === "error";
 
@@ -169,14 +177,21 @@ function RobloxOAuthCompletePage() {
             <p className="mt-2 text-[13.5px] leading-relaxed text-zinc-400">
               {errorMessage(errorCode)}
             </p>
+            {desktop ? (
+              <p className="mt-3 text-[12.5px] leading-relaxed text-zinc-500">
+                Ferme cet onglet puis relance la connexion depuis Luna Desktop.
+              </p>
+            ) : null}
             <div className="mt-6 flex flex-col gap-2.5">
-              <a
-                href="/api/auth/roblox/start"
-                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-violet-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-violet-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-900"
-              >
-                <Gamepad2 className="h-4 w-4" aria-hidden="true" />
-                Réessayer avec Roblox
-              </a>
+              {!desktop ? (
+                <a
+                  href="/api/auth/roblox/start"
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-violet-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-violet-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-900"
+                >
+                  <Gamepad2 className="h-4 w-4" aria-hidden="true" />
+                  Réessayer avec Roblox
+                </a>
+              ) : null}
               <a
                 href={returnTo}
                 className="inline-flex w-full items-center justify-center rounded-xl border border-zinc-700 bg-zinc-950/60 px-4 py-2.5 text-sm font-medium text-zinc-300 transition-colors hover:bg-zinc-800 hover:text-zinc-100"
@@ -184,6 +199,20 @@ function RobloxOAuthCompletePage() {
                 {returnTo === "/desktop" ? "Retour à Luna Desktop" : "Retour à Luna"}
               </a>
             </div>
+          </div>
+        ) : desktop ? (
+          <div className="mt-8 flex flex-col items-center text-center">
+            <CheckCircle2
+              className="h-9 w-9 text-emerald-400"
+              aria-hidden="true"
+            />
+            <h1 className="mt-4 text-lg font-semibold tracking-tight text-zinc-50">
+              Connexion Roblox réussie
+            </h1>
+            <p className="mt-2 max-w-xs text-[13px] leading-relaxed text-zinc-400">
+              Retourne dans Luna Desktop : ta session s&apos;ouvre automatiquement.
+              Tu peux fermer cet onglet.
+            </p>
           </div>
         ) : (
           <div className="mt-8 flex flex-col items-center text-center">

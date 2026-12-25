@@ -1,4 +1,4 @@
-import { SignIn } from "@clerk/tanstack-react-start";
+import { SignIn, useClerk, useSignIn } from "@clerk/tanstack-react-start";
 import {
   BrainCircuit,
   Gamepad2,
@@ -6,8 +6,14 @@ import {
   ShieldCheck,
   Sparkles,
 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { LunaMark } from "@/components/luna/logo";
 import { RobloxAuthButton } from "@/components/luna/roblox-auth-button";
+import { isLunaDesktop } from "@/lib/desktop-bridge";
+import {
+  startDesktopRobloxAuth,
+  waitForDesktopRobloxHandoff,
+} from "@/lib/desktop-roblox-auth";
 
 const DESKTOP_CLERK_APPEARANCE = {
   variables: {
@@ -76,7 +82,115 @@ const FEATURES: Array<{
   },
 ];
 
+const ROBLOX_DESKTOP_ERROR =
+  "La session Luna n'a pas pu être ouverte. Relance la connexion.";
+
 export function DesktopAuth() {
+  const clerk = useClerk();
+  const { signIn } = useSignIn();
+  const abortRef = useRef<AbortController | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [authError, setAuthError] = useState<string | null>(null);
+
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+    };
+  }, []);
+
+  const handleRobloxClick = () => {
+    setAuthError(null);
+    if (!isLunaDesktop()) {
+      window.location.assign("/api/auth/roblox/start");
+      return;
+    }
+    if (busy) return;
+    if (!clerk.loaded || !signIn) {
+      setAuthError("La connexion Luna n'est pas encore prête. Réessaie dans un instant.");
+      return;
+    }
+
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setBusy(true);
+    setStatusMessage(
+      "Connexion ouverte dans ton navigateur système. Termine la connexion Roblox puis reviens ici.",
+    );
+
+    void (async () => {
+      try {
+        const challenge = await startDesktopRobloxAuth();
+        if (controller.signal.aborted) return;
+        const result = await waitForDesktopRobloxHandoff(challenge, {
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted || result.status === "cancelled") return;
+        if (result.status === "expired") {
+          setAuthError("La connexion Roblox a expiré. Relance la connexion.");
+          return;
+        }
+        if (result.status === "error") {
+          setAuthError(result.message);
+          return;
+        }
+
+        setStatusMessage("Connexion Roblox confirmée, ouverture de ta session Luna…");
+        const ticketResult = await signIn.ticket({ ticket: result.ticket });
+        if (ticketResult.error) {
+          console.error(
+            "[desktop-roblox-auth] ticket Clerk refusé :",
+            ticketResult.error.message,
+          );
+          setAuthError(ROBLOX_DESKTOP_ERROR);
+          return;
+        }
+        if (signIn.status !== "complete") {
+          setAuthError(ROBLOX_DESKTOP_ERROR);
+          return;
+        }
+        let navigated = false;
+        const finalizeResult = await signIn.finalize({
+          navigate: ({ decorateUrl }) => {
+            navigated = true;
+            window.location.replace(decorateUrl("/desktop"));
+          },
+        });
+        if (finalizeResult.error) {
+          console.error(
+            "[desktop-roblox-auth] finalisation Clerk impossible :",
+            finalizeResult.error.message,
+          );
+          setAuthError("Ta session Luna n'a pas pu être finalisée. Relance la connexion.");
+          return;
+        }
+        if (!navigated) window.location.replace("/desktop");
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        console.error(
+          "[desktop-roblox-auth] connexion impossible :",
+          error instanceof Error ? error.message : error,
+        );
+        setAuthError(
+          "Impossible d'ouvrir le navigateur système ou de joindre Luna. Réessaie.",
+        );
+      } finally {
+        if (abortRef.current === controller) abortRef.current = null;
+        setBusy(false);
+        setStatusMessage(null);
+      }
+    })();
+  };
+
+  const cancelWaiting = () => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setBusy(false);
+    setStatusMessage(null);
+    setAuthError(null);
+  };
+
   return (
     <main className="dt-auth">
       <div className="dt-auth-shell">
@@ -139,6 +253,22 @@ export function DesktopAuth() {
             divider
             dividerLabel="ou avec ton compte Luna"
             returnTo="/desktop"
+            onRobloxClick={handleRobloxClick}
+            busy={busy}
+            notice={
+              busy ? (
+                <p className="dt-auth-status" role="status" aria-live="polite">
+                  <span>{statusMessage}</span>
+                  <button type="button" onClick={cancelWaiting}>
+                    Annuler l&apos;attente
+                  </button>
+                </p>
+              ) : authError ? (
+                <p className="dt-auth-error" role="alert">
+                  {authError}
+                </p>
+              ) : null
+            }
           />
 
           <div className="dt-auth-clerk">

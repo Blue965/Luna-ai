@@ -196,6 +196,12 @@ local function handleCommand(cmd)
                 return { succes = true, lieu = game.Name, placeId = game.PlaceId }
         elseif kind == "get_hierarchy" then
                 return { succes = true, lieu = game.Name, arbre = buildHierarchy() }
+        elseif kind == "search_instances" then
+                return searchInstances(cmd.payload or {})
+        elseif kind == "inspect_instance" then
+                return inspectInstance(cmd.payload or {})
+        elseif kind == "audit_place" then
+                return auditPlace()
         elseif kind == "insert_script" then
                 return insertScript(cmd.payload or {})
         elseif kind == "insert_scripts" then

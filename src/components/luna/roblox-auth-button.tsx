@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { Gamepad2 } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import { Gamepad2, Loader2 } from "lucide-react";
 import { useLunaStore } from "@/hooks/use-luna-store";
 import { cn } from "@/lib/utils";
 import type { AppPublicConfig } from "@/lib/types";
@@ -59,25 +59,63 @@ export function RobloxAuthButton({
   dividerLabel = "ou avec ton email",
   label = "Continuer avec Roblox",
   returnTo,
+  onRobloxClick,
+  busy = false,
+  disabled = false,
+  notice,
 }: {
   className?: string;
   divider?: boolean;
   dividerLabel?: string;
   label?: string;
   returnTo?: string;
+  /** Si fourni, intercepte le clic (desktop : navigateur système + polling). */
+  onRobloxClick?: () => void;
+  busy?: boolean;
+  disabled?: boolean;
+  /** Message additionnel affiché juste sous le bouton. */
+  notice?: ReactNode;
 }) {
   const configured = useRobloxOAuthConfigured();
+  const blocked = busy || disabled;
 
   return (
     <div className={cn("w-full", className)}>
       <a
         href="/api/auth/roblox/start"
-        onClick={() => rememberAuthReturn(returnTo)}
-        className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-zinc-300/10 bg-zinc-50 px-4 py-3 text-sm font-semibold text-zinc-950 shadow-sm transition-colors hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-900"
+        aria-disabled={blocked || undefined}
+        onClick={(event) => {
+          if (!onRobloxClick) {
+            rememberAuthReturn(returnTo);
+            return;
+          }
+          if (
+            event.metaKey ||
+            event.ctrlKey ||
+            event.shiftKey ||
+            event.altKey ||
+            event.button !== 0
+          ) {
+            return;
+          }
+          event.preventDefault();
+          if (blocked) return;
+          rememberAuthReturn(returnTo);
+          onRobloxClick();
+        }}
+        className={cn(
+          "inline-flex w-full items-center justify-center gap-2 rounded-xl border border-zinc-300/10 bg-zinc-50 px-4 py-3 text-sm font-semibold text-zinc-950 shadow-sm transition-colors hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-900",
+          blocked && "pointer-events-none opacity-60",
+        )}
       >
-        <Gamepad2 className="h-4 w-4" aria-hidden="true" />
-        {label}
+        {busy ? (
+          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+        ) : (
+          <Gamepad2 className="h-4 w-4" aria-hidden="true" />
+        )}
+        {busy ? "Connexion Roblox en cours…" : label}
       </a>
+      {notice}
       {configured === false ? (
         <p className="mt-2 text-center text-[11.5px] leading-relaxed text-amber-400/90">
           Connexion Roblox à configurer côté serveur : ajoute{" "}

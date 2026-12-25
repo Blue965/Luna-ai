@@ -23,11 +23,15 @@ import {
   Sparkles,
   ThumbsDown,
   ThumbsUp,
+  Timer,
   UserRound,
   Volume2,
   VolumeX,
 } from "lucide-react";
 import { UserAvatar } from "@/components/luna/user-avatar";
+import { CreditsPill } from "@/components/luna/credits-pill";
+import { useDailyCredits } from "@/hooks/use-credits";
+import { useRetryCooldown } from "@/hooks/use-retry-cooldown";
 import { MissionWorkspace } from "@/components/luna/mission-workspace";
 import { LunaMark } from "@/components/luna/logo";
 import { MarkdownContent } from "@/components/luna/markdown-content";
@@ -121,7 +125,12 @@ function ActivityChip({ activity }: { activity: MissionActivity }) {
       ) : (
         <CircleCheck size={11} aria-hidden="true" />
       )}
-      <span>{activity.label}</span>
+      <span className="mwx-activity-copy">
+        <span className="mwx-activity-label">{activity.label}</span>
+        {activity.detail ? (
+          <small className="mwx-activity-detail">{activity.detail}</small>
+        ) : null}
+      </span>
     </span>
   );
 }
@@ -283,6 +292,12 @@ export function MissionView({
   const user = useLunaStore((s) => s.user);
   const missionSeed = useLunaStore((s) => s.missionSeed);
   const setMissionSeed = useLunaStore((s) => s.setMissionSeed);
+  const { credits, applyFromResponse } = useDailyCredits();
+  const {
+    active: coolingDown,
+    remainingSeconds: cooldownSeconds,
+    start: startCooldown,
+  } = useRetryCooldown(10_000);
   const conversationIdRef = useRef<string | null>(null);
   const [entries, setEntries] = useState<MissionEntry[]>([]);
   const [plansById, setPlansById] = useState<Record<string, ActionPlanView>>(
@@ -639,7 +654,7 @@ export function MissionView({
   const send = useCallback(
     async (rawMessage: string, options?: { answers?: MissionAnswers }) => {
       const message = rawMessage.trim();
-      if (!message || busy || loadingHistory) return;
+      if (!message || busy || loadingHistory || coolingDown) return;
       unlock();
 
       const localId = `u-${Date.now()}`;
@@ -672,17 +687,20 @@ export function MissionView({
           }),
         });
         responded = true;
+        applyFromResponse(response);
         if (!response.ok) {
           const data = (await response.json().catch(() => null)) as {
             error?: string;
           } | null;
           toast.error(data?.error ?? "Luna n'a pas répondu. Réessaie.");
+          startCooldown();
           setEntries((prev) => prev.filter((e) => e.id !== localId));
           setInput(displayUserContent(message));
           return;
         }
         await consumeTurn(response, streamId);
       } catch (error) {
+        startCooldown();
         if (responded) {
           toast.error(
             error instanceof Error && error.message
@@ -704,12 +722,15 @@ export function MissionView({
       }
     },
     [
+      applyFromResponse,
       busy,
       consumeTurn,
+      coolingDown,
       loadingHistory,
       pollPlans,
       questionMode,
       scrollToEnd,
+      startCooldown,
       thinkingMode,
       unlock,
     ],
@@ -720,7 +741,7 @@ export function MissionView({
   const acceptPlan = useCallback(
     async (planId: string) => {
       const conversationId = conversationIdRef.current;
-      if (!conversationId || busy) return;
+      if (!conversationId || busy || coolingDown) return;
       unlock();
 
       setBusy(true);
@@ -751,11 +772,13 @@ export function MissionView({
             thinkingMode,
           }),
         });
+        applyFromResponse(response);
         if (!response.ok) {
           const data = (await response.json().catch(() => null)) as {
             error?: string;
           } | null;
           toast.error(data?.error ?? "L'exécution du plan a échoué.");
+          startCooldown();
           return;
         }
         const data = await consumeTurn(response, streamId);
@@ -765,6 +788,7 @@ export function MissionView({
           toast.success("Plan traité.");
         else toast.info("Exécution interrompue : vérifie les étapes du plan.");
       } catch (error) {
+        startCooldown();
         toast.error(
           error instanceof Error && error.message
             ? error.message
@@ -777,13 +801,23 @@ export function MissionView({
         if (mounted.current && conversationIdRef.current) await pollPlans(); // dernier état connu
       }
     },
-    [busy, consumeTurn, pollPlans, scrollToEnd, thinkingMode, unlock],
+    [
+      applyFromResponse,
+      busy,
+      consumeTurn,
+      coolingDown,
+      pollPlans,
+      scrollToEnd,
+      startCooldown,
+      thinkingMode,
+      unlock,
+    ],
   );
 
   const refusePlan = useCallback(
     async (planId: string, feedback: string) => {
       const conversationId = conversationIdRef.current;
-      if (!conversationId || busy) return;
+      if (!conversationId || busy || coolingDown) return;
 
       setBusy(true);
       const streamId = `a-${Date.now()}-stream`;
@@ -802,15 +836,18 @@ export function MissionView({
             feedback: feedback || undefined,
           }),
         });
+        applyFromResponse(response);
         if (!response.ok) {
           const data = (await response.json().catch(() => null)) as {
             error?: string;
           } | null;
           toast.error(data?.error ?? "Le refus n'a pas pu être transmis.");
+          startCooldown();
           return;
         }
         await consumeTurn(response, streamId);
       } catch (error) {
+        startCooldown();
         toast.error(
           error instanceof Error && error.message
             ? error.message
@@ -822,7 +859,15 @@ export function MissionView({
         scrollToEnd();
       }
     },
-    [busy, consumeTurn, scrollToEnd, thinkingMode],
+    [
+      applyFromResponse,
+      busy,
+      consumeTurn,
+      coolingDown,
+      scrollToEnd,
+      startCooldown,
+      thinkingMode,
+    ],
   );
 
   const submitAnswers = useCallback(
@@ -881,7 +926,7 @@ export function MissionView({
                     ? (fb) => void refusePlan(plan.id, fb)
                     : undefined
                 }
-                disabled={busy}
+                disabled={busy || coolingDown}
               />
             </div>,
           );
@@ -896,7 +941,7 @@ export function MissionView({
               key={`questions-${markerId}`}
               questionnaire={questionnaire}
               answers={answers}
-              disabled={busy || loadingHistory}
+              disabled={busy || loadingHistory || coolingDown}
               onSubmit={(payload) => submitAnswers(questionnaire, payload)}
             />,
           );
@@ -958,7 +1003,7 @@ export function MissionView({
             executing={plan.status === "accepted"}
             onAccept={() => void acceptPlan(plan.id)}
             onRefuse={(feedback) => void refusePlan(plan.id, feedback)}
-            disabled={busy || loadingHistory}
+            disabled={busy || loadingHistory || coolingDown}
           />
         ))}
         exportsList={games.map((game) => (
@@ -1094,11 +1139,20 @@ export function MissionView({
                       </strong>
                     </div>
                     <p>
-                      {latestActivity?.status === "running"
-                        ? latestActivity.label
-                        : thinkingMode === "thinking"
-                          ? "Luna vérifie les hypothèses et prépare son plan…"
-                          : "Luna orchestre ses outils Roblox et prépare sa réponse…"}
+                      {latestActivity?.status === "running" ? (
+                        <>
+                          {latestActivity.label}
+                          {latestActivity.detail ? (
+                            <span className="mwx-thinking-detail">
+                              {latestActivity.detail}
+                            </span>
+                          ) : null}
+                        </>
+                      ) : thinkingMode === "thinking" ? (
+                        "Luna vérifie les hypothèses et prépare son plan…"
+                      ) : (
+                        "Luna orchestre ses outils Roblox et prépare sa réponse…"
+                      )}
                     </p>
                   </div>
                 </div>
@@ -1142,7 +1196,7 @@ export function MissionView({
                     aria-pressed={thinkingMode === "thinking"}
                     aria-label="Mode Thinking"
                     title="Réflexion renforcée — peut prendre plus de temps"
-                    disabled={busy}
+                    disabled={busy || coolingDown}
                     onClick={() => {
                       const mode =
                         thinkingMode === "thinking" ? "standard" : "thinking";
@@ -1163,7 +1217,7 @@ export function MissionView({
                     aria-pressed={questionMode}
                     aria-label="Mode Questions"
                     title="Luna prépare un questionnaire à cocher avant d'agir"
-                    disabled={busy}
+                    disabled={busy || coolingDown}
                     onClick={() => {
                       const next = !questionMode;
                       setQuestionMode(next);
@@ -1213,6 +1267,9 @@ export function MissionView({
                   <div className="mwx-model">
                     <ModelIndicator />
                   </div>
+                  <div className="mwx-credits">
+                    <CreditsPill credits={credits} compact />
+                  </div>
                   <span className="mwx-spacer" />
                   <span className="mwx-hint">
                     Entrée pour envoyer · Maj+Entrée pour une ligne
@@ -1220,7 +1277,9 @@ export function MissionView({
                   <button
                     type="submit"
                     className="mwx-send"
-                    disabled={!input.trim() || busy || loadingHistory}
+                    disabled={
+                      !input.trim() || busy || loadingHistory || coolingDown
+                    }
                     aria-label="Envoyer le message"
                   >
                     <ArrowUp size={17} aria-hidden="true" />
@@ -1228,9 +1287,23 @@ export function MissionView({
                 </div>
               </div>
             </form>
-            <p className="mwx-footnote">
-              <ShieldCheck size={12} /> Luna prépare un plan et attend ton
-              accord avant chaque modification dans Studio.
+            <p
+              className={`mwx-footnote${coolingDown ? " is-cooldown" : ""}`}
+              role={coolingDown ? "status" : undefined}
+              aria-live={coolingDown ? "polite" : undefined}
+            >
+              {coolingDown ? (
+                <>
+                  <Timer size={12} aria-hidden="true" /> Nouvelle tentative IA
+                  possible dans {cooldownSeconds} s
+                </>
+              ) : (
+                <>
+                  <ShieldCheck size={12} aria-hidden="true" /> Luna prépare un
+                  plan et attend ton accord avant chaque modification dans
+                  Studio.
+                </>
+              )}
             </p>
           </div>
         </div>
