@@ -1161,6 +1161,9 @@ export function MissionView({
           </div>
 
           <div className="mwx-dock">
+            <div className="mwx-dock-top">
+              <CreditsPill credits={credits} />
+            </div>
             <form
               className="mwx-composer"
               onSubmit={(e) => {
@@ -1266,9 +1269,6 @@ export function MissionView({
                   </button>
                   <div className="mwx-model">
                     <ModelIndicator />
-                  </div>
-                  <div className="mwx-credits">
-                    <CreditsPill credits={credits} compact />
                   </div>
                   <span className="mwx-spacer" />
                   <span className="mwx-hint">

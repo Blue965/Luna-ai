@@ -3522,13 +3522,12 @@
   flex: none;
   color: #7c7c98;
 }
-.mwx-credits {
-  display: inline-flex;
+.mwx-dock-top {
+  display: flex;
   align-items: center;
-}
-.mwx-credits > span {
-  height: 30px;
-  padding: 0 9px;
+  width: 100%;
+  max-width: 860px;
+  margin: 0 auto 6px;
 }
 .mwx-footnote.is-cooldown {
   color: #fbbf24;
