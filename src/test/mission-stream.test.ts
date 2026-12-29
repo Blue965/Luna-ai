@@ -45,7 +45,7 @@ describe("callLuna streaming", () => {
     vi.stubEnv("LOVABLE_API_KEY", "");
     vi.stubEnv("OPENROUTER_API_KEY", "");
     const frames = [
-      'data: {"choices":[{"delta":{"content":"Bonjour "}}]}\n\n',
+      'data: {"model":"google/gemma-4-31b-it","choices":[{"delta":{"content":"Bonjour "}}]}\n\n',
       'data: {"choices":[{"delta":{"content":"Luna"}}]}\n\n',
       "data: [DONE]\n\n",
     ];
@@ -73,6 +73,11 @@ describe("callLuna streaming", () => {
     );
     expect(result.content).toBe("Bonjour Luna");
     expect(result.provider).toBe("requesty");
+    expect(result.model.requestedModel).toBe("requesty/google/gemma-4-31b-it");
+    expect(result.model.sentModel).toBe("google/gemma-4-31b-it");
+    expect(result.model.servedModel).toBe("google/gemma-4-31b-it");
+    expect(result.model.mode).toBe("exact");
+    expect(result.model.fallback).toBe(false);
     expect(deltas).toEqual(["Bonjour ", "Luna"]);
     const requestBody = JSON.parse(
       String((fetchMock.mock.calls[0]?.[1] as RequestInit).body),

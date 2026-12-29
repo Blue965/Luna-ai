@@ -25,6 +25,7 @@ import { cn } from "@/lib/utils";
 import {
   BUILTIN_MODELS,
   MODEL_BRAND_LABELS,
+  isAutoModel,
   type BuiltinModelId,
   type ModelBrand,
 } from "@/lib/types";
@@ -62,7 +63,12 @@ export function ModelPickerDialog({
   builtinModel,
   onPickBuiltin,
 }: ModelPickerDialogProps) {
-  const missing = useLunaStore((state) => state.config?.unconfiguredModelPrefixes);
+  const missing = useLunaStore(
+    (state) => state.config?.unconfiguredModelPrefixes,
+  );
+  const availabilityByModel = useLunaStore(
+    (state) => state.config?.modelAvailability,
+  );
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="overflow-hidden gap-0 rounded-2xl border-white/10 bg-[#0c0c15] p-0 text-zinc-100 shadow-2xl shadow-violet-950/60 sm:max-w-[680px] sm:rounded-2xl [&>button]:right-5 [&>button]:top-5 [&>button]:text-zinc-500 [&>button:hover]:text-zinc-100">
@@ -107,13 +113,40 @@ export function ModelPickerDialog({
                 className="mb-1 [&_[cmdk-group-heading]]:flex [&_[cmdk-group-heading]]:items-center [&_[cmdk-group-heading]]:gap-1.5 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:font-mono [&_[cmdk-group-heading]]:text-[10px] [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-[0.16em] [&_[cmdk-group-heading]]:text-zinc-500"
               >
                 {models.map((model) => {
-                  const needsKey = missing?.includes(model.id.split("/")[0]);
+                  const availability = availabilityByModel?.[model.id];
+                  const needsKey = availability
+                    ? !availability.available
+                    : missing?.includes(model.id.split("/")[0]);
                   const active = builtinModel === model.id;
+                  const auto =
+                    (availability?.mode ??
+                      (isAutoModel(model.id) ? "auto" : "exact")) === "auto";
+                  const routeProvider =
+                    availability?.activeProviderLabel ?? model.provider;
+                  const sentModel = availability
+                    ? availability.activeModel
+                    : model.id.split("/").slice(1).join("/");
+                  const primaryProvider = availability?.routes[0]?.provider;
+                  const substituted = Boolean(
+                    availability?.available &&
+                    primaryProvider &&
+                    availability.activeProvider !== primaryProvider,
+                  );
+                  const routeSummary = availability
+                    ? availability.available
+                      ? auto
+                        ? `${substituted ? `Auto · repli via ${routeProvider}` : `Auto · ${routeProvider} choisit`}${sentModel ? ` · envoi : ${sentModel}` : " · aucun id de modèle envoyé"}`
+                        : `${substituted ? "repli via" : "via"} ${routeProvider} · envoi : ${sentModel ?? model.id}`
+                      : (availability.reason ??
+                        "Aucune route configurée sur le serveur")
+                    : "Route vérifiée à la connexion du serveur";
+                  const details = `${model.label} (${model.id}) · ${auto ? "Auto" : "Modèle précis"} · ${routeSummary} · ${model.note}`;
                   return (
                     <CommandItem
                       key={model.id}
                       disabled={needsKey}
-                      value={`${model.label} ${model.provider} ${MODEL_BRAND_LABELS[model.brand]} ${model.tag ?? ""} ${model.note}`}
+                      value={`${model.id} ${model.label} ${model.provider} ${MODEL_BRAND_LABELS[model.brand]} ${model.tag ?? ""} ${model.note} ${routeSummary}`}
+                      title={details}
                       onSelect={() => {
                         onPickBuiltin(model.id);
                         onOpenChange(false);
@@ -123,6 +156,7 @@ export function ModelPickerDialog({
                         "data-[selected=true]:!bg-violet-500/10 data-[selected=true]:!text-zinc-100",
                         active &&
                           "bg-violet-500/[0.08] ring-1 ring-inset ring-violet-400/25",
+                        needsKey && "opacity-55",
                       )}
                     >
                       <ModelBrandIcon brand={model.brand} size={34} />
@@ -134,6 +168,11 @@ export function ModelPickerDialog({
                           {model.tag ? (
                             <span className="shrink-0 rounded-full border border-violet-400/20 bg-violet-500/10 px-1.5 py-px text-[9.5px] font-medium text-violet-300">
                               {model.tag}
+                            </span>
+                          ) : null}
+                          {auto ? (
+                            <span className="shrink-0 rounded-full border border-sky-400/20 bg-sky-500/10 px-1.5 py-px font-mono text-[9px] font-medium text-sky-300">
+                              Auto
                             </span>
                           ) : null}
                           {model.id.endsWith(":free") ? (
@@ -149,11 +188,16 @@ export function ModelPickerDialog({
                           ) : null}
                         </span>
                         <span className="mt-0.5 block truncate text-[11.5px] text-zinc-500">
-                          {needsKey ? "Fournisseur à connecter sur le serveur" : model.note}
+                          {needsKey ? routeSummary : model.note}
                         </span>
+                        {!needsKey ? (
+                          <span className="mt-0.5 block truncate font-mono text-[10px] text-zinc-600">
+                            {routeSummary}
+                          </span>
+                        ) : null}
                       </span>
                       <span className="hidden shrink-0 rounded-full border border-white/[0.07] bg-white/[0.03] px-2 py-0.5 font-mono text-[9.5px] text-zinc-500 sm:inline">
-                        {model.provider}
+                        {routeProvider}
                       </span>
                     </CommandItem>
                   );

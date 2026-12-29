@@ -13,7 +13,7 @@
 import { sqlDb as supabaseAdmin } from "@/integrations/neon/query-adapter";
 import { extractJsonObject, callLuna, type AiMessage } from "@/server/provider";
 import { getSystemPrompt } from "@/server/prompts";
-import type { AiProviderId, LunaLearning, MissionActivity } from "@/lib/types";
+import type { AiProviderId, LunaLearning, MissionActivity, ModelUsage } from "@/lib/types";
 import { executeMissionTool, getAliveForUser, type ToolContext } from "@/server/tools";
 import { needsPlanProposal, type ThinkingMode } from "@/lib/mission-options";
 import { parseQuestionnaire, type MissionQuestionnaire } from "@/lib/mission-questions";
@@ -91,6 +91,8 @@ export interface MissionTurnOutput {
   questionnaires: MissionQuestionnaire[];
   provider: AiProviderId;
   demo: boolean;
+  /** Route et modèle réellement utilisés pour la dernière réponse du tour. */
+  model?: ModelUsage;
 }
 
 export interface MissionTurnCallbacks {
@@ -146,6 +148,7 @@ export async function runMissionTurn(
   let reply = "";
   let provider: AiProviderId = "lovable";
   let demo = false;
+  let model: ModelUsage | undefined;
 
   for (let iteration = 0; iteration < MAX_ITERATIONS; iteration++) {
     // Filtrage live : on retient le début du flux tant qu'on ne sait pas si
@@ -183,6 +186,7 @@ export async function runMissionTurn(
     );
     provider = aiResult.provider;
     demo = aiResult.demo;
+    model = aiResult.model;
 
     let parsed = extractJsonObject<{
       action?: string;
@@ -261,7 +265,7 @@ export async function runMissionTurn(
     reply = "Je n'ai pas pu terminer cette demande (trop d'étapes). Reformule ou découpe-la en plusieurs messages.";
   }
 
-  return { reply, activity, questionnaires, provider, demo };
+  return { reply, activity, questionnaires, provider, demo, model };
 }
 
 /* ------------------------------------------------------------------ */

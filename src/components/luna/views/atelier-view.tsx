@@ -14,6 +14,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { LuauEditor } from "@/components/luna/luau-highlighter";
 import { MarkdownContent } from "@/components/luna/markdown-content";
 import { DemoBadge } from "@/components/luna/demo-badge";
+import { ModelUsageBadge } from "@/components/luna/model-usage-badge";
 import { ModelIndicator } from "@/components/luna/model-indicator";
 import { CreditsPill } from "@/components/luna/credits-pill";
 import { RetryCountdown } from "@/components/luna/retry-countdown";
@@ -291,6 +292,8 @@ export function AtelierView() {
                   </Button>
                 </div>
               </div>
+
+              <ModelUsageBadge model={result.model} />
 
               <LuauEditor code={result.script} maxHeightClass="max-h-[460px]" />
 

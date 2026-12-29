@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   BUILTIN_MODELS,
   DEFAULT_BUILTIN_MODEL,
+  LEGACY_MODEL_ALIASES,
   type ModelBrand,
 } from "@/lib/types";
 import { preferencesSchema } from "@/lib/validation";
@@ -75,5 +76,36 @@ describe("Luna model catalog", () => {
       parsePreferences(JSON.stringify({ builtinModel: "inconnu/modele" }))
         .builtinModel,
     ).toBeUndefined();
+  });
+
+  it("omits unverified gateway models removed from the catalog", () => {
+    const ids = BUILTIN_MODELS.map((model) => model.id);
+    expect(ids).not.toContain("openrouter/scaledown/toolcall-fast:free");
+    expect(ids).not.toContain("xkiro/meta/muse-ember-1.1:free");
+    expect(ids).not.toContain("xkiro/subquadratic/subq-savant-1.4:free");
+  });
+
+  it("migrates saved legacy model identifiers instead of dropping them", () => {
+    for (const [legacy, migrated] of Object.entries(LEGACY_MODEL_ALIASES)) {
+      expect(
+        BUILTIN_MODELS.some((model) => model.id === migrated),
+        migrated,
+      ).toBe(true);
+      expect(
+        parsePreferences(JSON.stringify({ builtinModel: legacy })).builtinModel,
+        legacy,
+      ).toBe(migrated);
+
+      const parsed = preferencesSchema.safeParse({
+        defaultLevel: "intermediaire",
+        defaultScriptType: "Script",
+        defaultFocus: "general",
+        detailLevel: "detaille",
+        reduceMotion: false,
+        builtinModel: legacy,
+      });
+      expect(parsed.success, legacy).toBe(true);
+      if (parsed.success) expect(parsed.data.builtinModel).toBe(migrated);
+    }
   });
 });

@@ -5,7 +5,13 @@
 import { THINKING_MODES } from "./mission-options";
 import { z } from "zod";
 import { studioPathSchema } from "./studio-tool-validation";
-import { BUILTIN_MODELS, LUNA_LESSON_MAX_LENGTH, LUNA_MAX_LESSONS } from "./types";
+import {
+  BUILTIN_MODELS,
+  LEGACY_MODEL_ALIASES,
+  LUNA_LESSON_MAX_LENGTH,
+  LUNA_MAX_LESSONS,
+  normalizeBuiltinModelId,
+} from "./types";
 
 const SAFE_TEXT = /^[\s\S]*$/; // Autorise les retours à la ligne, validé par longueur.
 
@@ -131,10 +137,10 @@ export type StudioConnectionActionInput = z.infer<
   typeof studioConnectionActionSchema
 >;
 
-const BUILTIN_MODEL_IDS = BUILTIN_MODELS.map((model) => model.id) as [
-  string,
-  ...string[],
-];
+const BUILTIN_MODEL_IDS = [
+  ...BUILTIN_MODELS.map((model) => model.id),
+  ...Object.keys(LEGACY_MODEL_ALIASES),
+] as [string, ...string[]];
 
 export const preferencesSchema = z.object({
   defaultLevel: z.enum(["debutant", "intermediaire", "avance"]),
@@ -142,7 +148,12 @@ export const preferencesSchema = z.object({
   defaultFocus: z.enum(["general", "securite", "performance", "pedagogique"]),
   detailLevel: z.enum(["concis", "detaille"]),
   reduceMotion: z.boolean(),
-  builtinModel: z.enum(BUILTIN_MODEL_IDS).optional(),
+  // Les anciens identifiants sont acceptés puis migrés vers un modèle vérifié.
+  builtinModel: z
+    .enum(BUILTIN_MODEL_IDS)
+    .transform((id) => normalizeBuiltinModelId(id))
+    .refine((id): id is NonNullable<typeof id> => id !== undefined)
+    .optional(),
 });
 export type PreferencesInput = z.infer<typeof preferencesSchema>;
 

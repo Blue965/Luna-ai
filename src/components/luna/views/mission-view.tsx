@@ -36,6 +36,7 @@ import { MissionWorkspace } from "@/components/luna/mission-workspace";
 import { LunaMark } from "@/components/luna/logo";
 import { MarkdownContent } from "@/components/luna/markdown-content";
 import { DemoBadge } from "@/components/luna/demo-badge";
+import { ModelUsageBadge } from "@/components/luna/model-usage-badge";
 import { ModelIndicator } from "@/components/luna/model-indicator";
 import { PlanCard } from "@/components/luna/plan-card";
 import { QuestionnaireCard } from "@/components/luna/questionnaire-card";
@@ -62,6 +63,7 @@ import type {
   MissionActivity,
   MissionChatResponse,
   MissionHistory,
+  ModelUsage,
   StudioConnectionStatus,
 } from "@/lib/types";
 import { LUNA_LESSON_MAX_LENGTH } from "@/lib/types";
@@ -72,6 +74,7 @@ interface MissionEntry {
   content: string;
   demo?: boolean;
   activity?: MissionActivity[];
+  model?: ModelUsage;
   streaming?: boolean;
 }
 
@@ -571,6 +574,7 @@ export function MissionView({
           content: data.reply,
           demo: data.demo,
           activity: data.activity,
+          model: data.model,
         };
         if (streamId && prev.some((e) => e.id === streamId))
           return prev.map((e) => (e.id === streamId ? entry : e));
@@ -1099,6 +1103,7 @@ export function MissionView({
                       </span>
                       <div className="mwx-answer">
                         {entry.demo ? <DemoBadge className="mb-2" /> : null}
+                        <ModelUsageBadge model={entry.model} className="mb-2" />
                         {entry.activity && entry.activity.length > 0 ? (
                           <div className="mwx-activity-row">
                             {entry.activity.map((item) => (

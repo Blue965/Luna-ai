@@ -274,12 +274,6 @@ const FREE_MODEL_ROWS = [
   ],
   ["openrouter/scaledown/toolcall:free", "Toolcall", "other", "OpenRouter"],
   [
-    "openrouter/scaledown/toolcall-fast:free",
-    "Toolcall Fast",
-    "other",
-    "OpenRouter",
-  ],
-  [
     "openrouter/~recursive/flint-latest:free",
     "Flint Latest",
     "other",
@@ -371,7 +365,6 @@ const FREE_MODEL_ROWS = [
   ["xkiro/qwen/qwen3-coder-plus:free", "Qwen 3 Coder Plus", "qwen", "xKiro"],
   ["xkiro/qwen/qwen3-vl-plus:free", "Qwen 3 VL Plus", "qwen", "xKiro"],
   ["xkiro/qwen/qwen3-omni-flash:free", "Qwen 3 Omni Flash", "qwen", "xKiro"],
-  ["xkiro/meta/muse-ember-1.1:free", "Muse Ember 1.1", "meta", "xKiro"],
   ["xkiro/stealth/glyph-cluster:free", "Glyph Cluster", "other", "xKiro"],
   ["xkiro/stealth/iceman:free", "Iceman", "other", "xKiro"],
   [
@@ -381,7 +374,6 @@ const FREE_MODEL_ROWS = [
     "xKiro",
   ],
   ["xkiro/recursive/flint-v1.1:free", "Flint 1.1", "other", "xKiro"],
-  ["xkiro/subquadratic/subq-savant-1.4:free", "Savant 1.4", "other", "xKiro"],
   [
     "xkiro/sensenova/sensenova-6.8-flash-lite:free",
     "SenseNova 6.8 Flash Lite",
@@ -513,6 +505,92 @@ export const BUILTIN_MODELS: readonly (BuiltinModel & {
 ];
 export const DEFAULT_BUILTIN_MODEL: BuiltinModelId = "openai/gpt-6-astra";
 
+/**
+ * Anciens identifiants retirés du catalogue car absents des listes `/models`
+ * des passerelles. Les préférences déjà enregistrées sont migrées vers un
+ * modèle vérifié de la même passerelle pour ne jamais casser un compte.
+ */
+export const LEGACY_MODEL_ALIASES = {
+  "openrouter/scaledown/toolcall-fast:free":
+    "openrouter/scaledown/toolcall:free",
+  "xkiro/meta/muse-ember-1.1:free": "xkiro/stealth/glyph-cluster:free",
+  "xkiro/subquadratic/subq-savant-1.4:free": "xkiro/recursive/flint-v1.1:free",
+} as const satisfies Record<string, BuiltinModelId>;
+
+export type LegacyModelId = keyof typeof LEGACY_MODEL_ALIASES;
+
+/** Retourne un identifiant valide du catalogue, en migrant les anciens IDs. */
+export function normalizeBuiltinModelId(
+  value: unknown,
+): BuiltinModelId | undefined {
+  if (typeof value !== "string") return undefined;
+  if (BUILTIN_MODELS.some((model) => model.id === value)) {
+    return value as BuiltinModelId;
+  }
+  return (LEGACY_MODEL_ALIASES as Record<string, BuiltinModelId | undefined>)[
+    value
+  ];
+}
+
+/** Modèles « Auto » : c'est la passerelle qui choisit le modèle final. */
+const AUTO_MODEL_IDS = new Set<string>([
+  "flm/auto:free",
+  "grexlabs/auto:free",
+  "pollinations/text:free",
+  "openrouter/openrouter/free:free",
+  "orcarouter/orcarouter/free:free",
+]);
+
+export function isAutoModel(id: string): boolean {
+  return AUTO_MODEL_IDS.has(id) || /\/auto(?::free)?$/.test(id);
+}
+
+/** Mode d'une route : modèle exact demandé ou choix délégué à la passerelle. */
+export type ModelRouteMode = "exact" | "auto";
+
+/** Route publique (sans secret) vérifiée pour un modèle du catalogue. */
+export interface ModelRoutePublic {
+  provider: AiProviderId;
+  providerLabel: string;
+  /** Identifiant réellement envoyé à la passerelle (null = aucun modèle envoyé). */
+  model: string | null;
+  /** Vrai si la clé serveur (ou l'absence de clé pour un service gratuit) est prête. */
+  configured: boolean;
+}
+
+/** Disponibilité d'un modèle du catalogue, calculée côté serveur. */
+export interface ModelAvailability {
+  mode: ModelRouteMode;
+  available: boolean;
+  /** Première route configurée qui sera essayée. */
+  activeProvider?: AiProviderId;
+  activeProviderLabel?: string;
+  activeModel?: string | null;
+  routes: ModelRoutePublic[];
+  reason?: string;
+}
+
+/** Traçabilité du modèle réellement utilisé pour une réponse. */
+export interface ModelUsage {
+  /** Identifiant du modèle choisi dans la palette Luna. */
+  requestedModel: string;
+  requestedLabel: string;
+  mode: ModelRouteMode;
+  /** Passerelle qui a répondu. */
+  provider: AiProviderId;
+  providerLabel: string;
+  /** Identifiant envoyé à la passerelle (null pour Pollinations : aucun id envoyé). */
+  sentModel: string | null;
+  /** Modèle réellement servi s'il est identifiable dans la réponse. */
+  servedModel: string | null;
+  /** Vrai si une autre route que celle attendue pour ce modèle a répondu. */
+  fallback: boolean;
+  /** Passerelles essayées avant celle qui a répondu. */
+  failedProviders?: string[];
+  /** Explication lisible du repli (passerelle d'origine non configurée ou en échec). */
+  fallbackReason?: string;
+}
+
 /** Consigne personnelle apprise par Luna pour un compte. */
 export interface LunaLesson {
   id: string;
@@ -575,6 +653,8 @@ export interface UserProfile {
 
 export interface AppPublicConfig {
   unconfiguredModelPrefixes?: string[];
+  /** Routes réellement disponibles par modèle (aucune clé n'y figure). */
+  modelAvailability?: Record<string, ModelAvailability>;
   robloxOAuthConfigured: boolean;
   aiProvider: AiProviderId;
   version: string;
@@ -610,6 +690,7 @@ export interface GenerationResult {
   remarques: string[];
   provider: AiProviderId;
   demo: boolean;
+  model?: ModelUsage;
 }
 
 /** Résultat de la Clinique du Code. */
@@ -623,6 +704,7 @@ export interface DiagnosisResult {
   conseils: string[];
   provider: AiProviderId;
   demo: boolean;
+  model?: ModelUsage;
 }
 
 export interface UserStats {
@@ -692,6 +774,7 @@ export interface MissionChatResponse {
   pendingPlanId: string | null;
   provider: AiProviderId;
   demo: boolean;
+  model?: ModelUsage;
 }
 
 export interface MissionHistoryMessage {
@@ -762,6 +845,7 @@ export interface GameplayReply {
   reply: string;
   provider: AiProviderId;
   demo: boolean;
+  model?: ModelUsage;
 }
 
 export const ASSISTANT_META: Record<

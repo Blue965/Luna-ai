@@ -5,7 +5,12 @@
  * configuré depuis le navigateur : les clés restent privées et le site
  * conserve une qualité constante pour tous les comptes.
  */
-import type { AiProviderId } from "@/lib/types";
+import {
+  BUILTIN_MODELS,
+  DEFAULT_BUILTIN_MODEL,
+  type AiProviderId,
+  type ModelUsage,
+} from "@/lib/types";
 import {
   GatewayError,
   generateImage,
@@ -16,6 +21,13 @@ import {
   THINKING_GUIDE,
   type ThinkingMode,
 } from "@/lib/mission-options";
+import {
+  PROVIDER_KEY_ENV,
+  PROVIDER_LABELS,
+  resolveRoutes,
+  routesForModel,
+  type ModelRouteSpec,
+} from "@/server/model-routes";
 
 export interface AiMessage {
   role: "user" | "assistant";
@@ -26,6 +38,14 @@ export interface AiCallResult {
   content: string;
   provider: AiProviderId;
   demo: boolean;
+  /** Modèle demandé, route réellement utilisée et modèle servi. */
+  model: ModelUsage;
+}
+
+interface ProviderTextResult {
+  content: string;
+  /** Modèle réellement servi quand le fournisseur l'indique. */
+  servedModel: string | null;
 }
 
 export function availableProvider(): Exclude<AiProviderId, "demo"> {
@@ -36,75 +56,9 @@ export function aiProviderLabel(): AiProviderId {
   return availableProvider();
 }
 
-const GATEWAY_MODEL = "openai/gpt-6-astra";
-
-/** Modèles servis directement par la passerelle IA intégrée. */
-const GATEWAY_MODELS = new Set([
-  "openai/gpt-6-astra",
-  "google/gemini-4-argon",
-  "openai/gpt-6-sol",
-  "google/gemini-3.8-flash",
-]);
+const GATEWAY_MODEL = DEFAULT_BUILTIN_MODEL;
 
 const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
-
-/**
- * Chaîne de repli gratuite servie par OpenRouter (`OPENROUTER_API_KEY` côté
- * serveur uniquement). L'utilisateur n'a jamais de clé à fournir : si le
- * modèle demandé ou son fournisseur principal échoue, le serveur bascule
- * automatiquement sur ces modèles gratuits avant la passerelle payante.
- */
-const OPENROUTER_FREE_MODELS = [
-  "z-ai/glm-5.3:free",
-  "google/gemma-4-31b-it:free",
-  "google/gemma-4-26b-a4b-it:free",
-  "nvidia/nemotron-3.5-lightning:free",
-  "nvidia/nemotron-3.5-super-vl:free",
-  "nvidia/nemotron-3-ultra-550b-a55b:free",
-  "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
-  "liquid/lfm-3-1.7b:free",
-  "prime-intellect/intellect-4:free",
-  "scaledown/toolcall:free",
-  "scaledown/toolcall-fast:free",
-  "~recursive/flint-latest:free",
-  "recursive/flint-v1.1:free",
-  "~z-ai/glm-latest:free",
-  "openrouter/free",
-] as const;
-
-const FREE_SUFFIX = ":free";
-
-/** Retire le suffixe de palette `:free` quand le fournisseur ne l'accepte pas. */
-function withoutFreeSuffix(model: string): string {
-  return model.endsWith(FREE_SUFFIX)
-    ? model.slice(0, -FREE_SUFFIX.length)
-    : model;
-}
-
-/**
- * xKiro expose ses modèles gratuits Qwen/Meta/Stealth/Reflection/Recursive/
- * Subquadratic avec `:free`, mais les modèles gratuits Cohere et SenseNova
- * sans ce suffixe.
- */
-const XKIRO_SUFFIXED_OWNERS = new Set([
-  "qwen",
-  "meta",
-  "stealth",
-  "reflection",
-  "recursive",
-  "subquadratic",
-]);
-
-function xkiroModelId(model: string): string {
-  if (!model.endsWith(FREE_SUFFIX)) return model;
-  const owner = model.slice(0, model.indexOf("/"));
-  return XKIRO_SUFFIXED_OWNERS.has(owner) ? model : withoutFreeSuffix(model);
-}
-
-/** OpenRouter garde `:free` sur ses modèles, sauf son alias `openrouter/free`. */
-function openRouterModelId(model: string): string {
-  return model.startsWith("openrouter/") ? withoutFreeSuffix(model) : model;
-}
 
 /** Consignes communes : qualité des builds UI et du Luau, ajoutées à chaque assistant. */
 const QUALITY_GUIDE = `
@@ -139,7 +93,7 @@ async function callGateway(
   model: string = GATEWAY_MODEL,
   mode: ThinkingMode = "standard",
   onDelta?: (delta: string) => void,
-): Promise<string> {
+): Promise<ProviderTextResult> {
   const payload = {
     messages: [{ role: "system" as const, content: system }, ...messages],
     reasoning_effort: reasoningEffort(mode),
@@ -175,7 +129,11 @@ async function callGateway(
       }
     })();
     let content = "";
+    let servedModel: string | null = null;
     for await (const event of stream) {
+      const reported = (event as { model?: unknown }).model;
+      if (typeof reported === "string" && reported.trim())
+        servedModel = reported;
       if ("choices" in event) {
         const delta = event.choices[0]?.delta.content ?? "";
         if (delta) {
@@ -186,7 +144,7 @@ async function callGateway(
     }
     if (!content.trim())
       throw new AiGatewayError(502, "Réponse du modèle vide.");
-    return content;
+    return { content, servedModel };
   } catch (error) {
     if (!(error instanceof GatewayError)) throw error;
     console.error("[Luna AI] Gateway", error.code, error.ids, error.outcome);
@@ -204,6 +162,7 @@ async function callGateway(
 }
 
 interface OpenAiCompatibleResponse {
+  model?: unknown;
   choices?: Array<{
     message?: {
       content?: unknown;
@@ -232,6 +191,13 @@ function deltaContent(value: unknown): string {
   return "";
 }
 
+function reportedModel(...values: unknown[]): string | null {
+  for (const value of values) {
+    if (typeof value === "string" && value.trim()) return value.trim();
+  }
+  return null;
+}
+
 async function callOpenAiCompatible(
   baseUrl: string,
   apiKey: string | null,
@@ -241,14 +207,17 @@ async function callOpenAiCompatible(
   mode: ThinkingMode,
   onDelta?: (delta: string) => void,
   options: CompatOptions = {},
-): Promise<string> {
+): Promise<ProviderTextResult> {
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     ...options.headers,
   };
   if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
-  const requestedMax = { standard: 16384, balanced: 24576, thinking: 32768 }[mode];
-  const supportsEffort = baseUrl === "https://api.groq.com/openai/v1" &&
+  const requestedMax = { standard: 16384, balanced: 24576, thinking: 32768 }[
+    mode
+  ];
+  const supportsEffort =
+    baseUrl === "https://api.groq.com/openai/v1" &&
     (model === "openai/gpt-oss-120b" || model === "openai/gpt-oss-20b");
   let response: Response;
   try {
@@ -279,6 +248,10 @@ async function callOpenAiCompatible(
     );
   }
 
+  const headerModel = reportedModel(
+    response.headers.get("x-model-used"),
+    response.headers.get("x-model"),
+  );
   const contentType = response.headers.get("content-type") ?? "";
   if (
     onDelta &&
@@ -290,6 +263,7 @@ async function callOpenAiCompatible(
     const decoder = new TextDecoder();
     let buffer = "";
     let content = "";
+    let servedModel: string | null = headerModel;
     let streamError: string | null = null;
     let finished = false;
 
@@ -304,6 +278,7 @@ async function callOpenAiCompatible(
       }
       try {
         const parsed = JSON.parse(payload) as {
+          model?: unknown;
           choices?: Array<{
             delta?: { content?: unknown; text?: unknown };
             message?: { content?: unknown };
@@ -314,6 +289,8 @@ async function callOpenAiCompatible(
           streamError = parsed.error.message;
           return;
         }
+        const modelFromChunk = reportedModel(parsed.model);
+        if (modelFromChunk) servedModel = modelFromChunk;
         const choice = parsed.choices?.[0];
         const text = deltaContent(
           choice?.delta?.content ?? choice?.delta?.text,
@@ -354,7 +331,7 @@ async function callOpenAiCompatible(
     }
     if (!content.trim())
       throw new AiGatewayError(502, "Réponse du modèle vide.");
-    return content;
+    return { content, servedModel };
   }
 
   const data = (await response
@@ -369,8 +346,9 @@ async function callOpenAiCompatible(
   const message = data?.choices?.[0]?.message;
   const content = deltaContent(message?.content) || deltaContent(message?.text);
   if (!content.trim()) throw new AiGatewayError(502, "Réponse du modèle vide.");
+  const servedModel = reportedModel(headerModel, data?.model);
   onDelta?.(content);
-  return content;
+  return { content, servedModel };
 }
 
 /**
@@ -382,7 +360,7 @@ async function callPollinations(
   system: string,
   messages: AiMessage[],
   onDelta?: (delta: string) => void,
-): Promise<string> {
+): Promise<ProviderTextResult> {
   const lastUser =
     [...messages].reverse().find((message) => message.role === "user")
       ?.content ?? "";
@@ -399,6 +377,10 @@ async function callPollinations(
   } catch {
     throw new AiGatewayError(502, "Impossible de joindre Pollinations.");
   }
+  const servedModel = reportedModel(
+    response.headers.get("x-model-used"),
+    response.headers.get("x-model"),
+  );
   const body = (await response.text().catch(() => "")).trim();
   if (!response.ok || !body) {
     let detail = "";
@@ -418,7 +400,7 @@ async function callPollinations(
     throw new AiGatewayError(502, "Réponse Pollinations invalide.");
   }
   onDelta?.(body);
-  return body;
+  return { content: body, servedModel };
 }
 
 async function callCohere(
@@ -428,7 +410,7 @@ async function callCohere(
   messages: AiMessage[],
   mode: ThinkingMode,
   onDelta?: (delta: string) => void,
-): Promise<string> {
+): Promise<ProviderTextResult> {
   const response = await fetch("https://api.cohere.com/v2/chat", {
     method: "POST",
     headers: {
@@ -450,6 +432,7 @@ async function callCohere(
     signal: AbortSignal.timeout(90_000),
   });
   const data = (await response.json().catch(() => null)) as {
+    model?: unknown;
     message?: { content?: Array<{ type?: string; text?: string }> };
     error?: { message?: string };
   } | null;
@@ -463,7 +446,7 @@ async function callCohere(
     data?.message?.content?.map((part) => part.text ?? "").join("") ?? "";
   if (!content.trim()) throw new AiGatewayError(502, "Réponse Cohere vide.");
   onDelta?.(content);
-  return content;
+  return { content, servedModel: reportedModel(data?.model) };
 }
 
 /* ------------------------------------------------------------------ */
@@ -473,6 +456,135 @@ async function callCohere(
 /**
  * Appelle le modèle Luna intégré côté serveur. Les erreurs sont propagées
  * pour afficher un message clair (plus de faux « mode démo » silencieux).
+ */
+function apiKeyFor(provider: AiProviderId): string | null {
+  const envName = PROVIDER_KEY_ENV[provider];
+  if (!envName) return null;
+  return process.env[envName]?.trim() || null;
+}
+
+async function runRoute(
+  route: ModelRouteSpec,
+  fullSystem: string,
+  messages: AiMessage[],
+  mode: ThinkingMode,
+  emit?: (delta: string) => void,
+): Promise<ProviderTextResult> {
+  const apiKey = apiKeyFor(route.provider);
+  switch (route.provider) {
+    case "lovable":
+      return callGateway(
+        fullSystem,
+        messages,
+        route.model ?? GATEWAY_MODEL,
+        mode,
+        emit,
+      );
+    case "flm":
+      return callOpenAiCompatible(
+        "https://flm.stonech.at/v1",
+        "flm_anonymous",
+        route.model ?? "auto",
+        fullSystem,
+        messages,
+        mode,
+        emit,
+        { maxTokensCap: 8192 },
+      );
+    case "grexlabs":
+      return callOpenAiCompatible(
+        "https://www.grexlabs.in/api/v1",
+        null,
+        route.model ?? "auto:free",
+        fullSystem,
+        messages,
+        mode,
+        emit,
+        { maxTokensCap: 8192 },
+      );
+    case "pollinations":
+      return callPollinations(fullSystem, messages, emit);
+    case "openrouter":
+      if (!apiKey) throw new AiGatewayError(503, "Clé OpenRouter absente.");
+      return callOpenAiCompatible(
+        OPENROUTER_BASE_URL,
+        apiKey,
+        route.model ?? "openrouter/free",
+        fullSystem,
+        messages,
+        mode,
+        emit,
+      );
+    case "xkiro":
+      if (!apiKey) throw new AiGatewayError(503, "Clé xKiro absente.");
+      return callOpenAiCompatible(
+        "https://api.xkiro.com/v1",
+        apiKey,
+        route.model ?? "",
+        fullSystem,
+        messages,
+        mode,
+        emit,
+      );
+    case "groq":
+      if (!apiKey) throw new AiGatewayError(503, "Clé Groq absente.");
+      return callOpenAiCompatible(
+        "https://api.groq.com/openai/v1",
+        apiKey,
+        route.model ?? "",
+        fullSystem,
+        messages,
+        mode,
+        emit,
+      );
+    case "cohere":
+      if (!apiKey) throw new AiGatewayError(503, "Clé Cohere absente.");
+      return callCohere(
+        apiKey,
+        route.model ?? "command-a-03-2025",
+        fullSystem,
+        messages,
+        mode,
+        emit,
+      );
+    case "requesty":
+      if (!apiKey) throw new AiGatewayError(503, "Clé Requesty absente.");
+      return callOpenAiCompatible(
+        "https://router.requesty.ai/v1",
+        apiKey,
+        route.model ?? "",
+        fullSystem,
+        messages,
+        mode,
+        emit,
+      );
+    case "orcarouter":
+      if (!apiKey) throw new AiGatewayError(503, "Clé OrcaRouter absente.");
+      return callOpenAiCompatible(
+        "https://api.orcarouter.ai/v1",
+        apiKey,
+        route.model ?? "",
+        fullSystem,
+        messages,
+        mode,
+        emit,
+      );
+    default:
+      throw new AiGatewayError(
+        503,
+        `Passerelle non prise en charge : ${route.provider}.`,
+      );
+  }
+}
+
+/**
+ * Appelle le modèle choisi dans Luna via une route vérifiée qui le sert
+ * réellement. Les erreurs sont propagées pour afficher un message clair :
+ * - modèle précis : uniquement des routes qui envoient ce modèle exact
+ *   (une autre passerelle peut prendre le relais, le repli est signalé) ;
+ * - modèle Auto : la passerelle choisit son modèle, un autre mode Auto peut
+ *   prendre le relais (également signalé).
+ * Aucun repli silencieux vers un autre modèle n'est effectué.
  */
 export async function callLuna(
   system: string,
@@ -484,300 +596,51 @@ export async function callLuna(
   const fullSystem =
     system +
     QUALITY_GUIDE +
-    (thinkingMode === "thinking" ? THINKING_GUIDE :
-      thinkingMode === "balanced" ? "\nVérifie les dépendances utiles à la demande et propose un test concret dans Roblox Studio." : "");
-  const attempts: Array<{
-    provider: AiProviderId;
-    run: (emit?: (delta: string) => void) => Promise<string>;
-  }> = [];
-  const xkiroKey = process.env.XKIRO_API_KEY;
-  const groqKey = process.env.GROQ_API_KEY;
-  const cohereKey = process.env.COHERE_API_KEY;
-  const requestyKey = process.env.REQUESTY_API_KEY;
-  const orcarouterKey = process.env.ORCAROUTER_API_KEY;
-  const openRouterKey = process.env.OPENROUTER_API_KEY;
-
-  const runFlm = (emit?: (delta: string) => void) =>
-    callOpenAiCompatible(
-      "https://flm.stonech.at/v1",
-      "flm_anonymous",
-      "auto",
-      fullSystem,
-      messages,
-      thinkingMode,
-      emit,
-      { maxTokensCap: 8192 },
+    (thinkingMode === "thinking"
+      ? THINKING_GUIDE
+      : thinkingMode === "balanced"
+        ? "\nVérifie les dépendances utiles à la demande et propose un test concret dans Roblox Studio."
+        : "");
+  const requestedLabel =
+    BUILTIN_MODELS.find((entry) => entry.id === model)?.label ?? model;
+  const allRoutes = routesForModel(model);
+  if (allRoutes.length === 0) {
+    throw new AiGatewayError(
+      503,
+      `Le modèle « ${requestedLabel} » (${model}) n'a aucune route vérifiée. Choisis un modèle Auto ou un autre modèle de la palette.`,
     );
-  const runGrexlabs = (emit?: (delta: string) => void) =>
-    callOpenAiCompatible(
-      "https://www.grexlabs.in/api/v1",
-      null,
-      "auto:free",
-      fullSystem,
-      messages,
-      thinkingMode,
-      emit,
-      { maxTokensCap: 8192 },
+  }
+  const routes = resolveRoutes(model);
+  if (routes.length === 0) {
+    const providers = Array.from(
+      new Set(allRoutes.map((route) => PROVIDER_LABELS[route.provider])),
+    ).join(", ");
+    throw new AiGatewayError(
+      503,
+      `Aucune passerelle configurée sur le serveur ne peut servir « ${requestedLabel} » (${model}). Routes vérifiées : ${providers}. Ajoute une clé côté serveur ou choisis un modèle Auto.`,
     );
-  const runPollinations = (emit?: (delta: string) => void) =>
-    callPollinations(fullSystem, messages, emit);
-
-  const pushOpenRouter = (modelId: string) => {
-    if (!openRouterKey) return;
-    attempts.push({
-      provider: "openrouter",
-      run: (emit) =>
-        callOpenAiCompatible(
-          OPENROUTER_BASE_URL,
-          openRouterKey,
-          modelId,
-          fullSystem,
-          messages,
-          thinkingMode,
-          emit,
-        ),
-    });
-  };
-
-  if (GATEWAY_MODELS.has(model) && process.env.LOVABLE_API_KEY) {
-    attempts.push({
-      provider: "lovable",
-      run: (emit) =>
-        callGateway(fullSystem, messages, model, thinkingMode, emit),
-    });
-  }
-  if (model.startsWith("xkiro/") && xkiroKey) {
-    attempts.push({
-      provider: "xkiro",
-      run: (emit) =>
-        callOpenAiCompatible(
-          "https://api.xkiro.com/v1",
-          xkiroKey,
-          xkiroModelId(model.slice(6)),
-          fullSystem,
-          messages,
-          thinkingMode,
-          emit,
-        ),
-    });
-  }
-  if (model.startsWith("groq/") && groqKey) {
-    attempts.push({
-      provider: "groq",
-      run: (emit) =>
-        callOpenAiCompatible(
-          "https://api.groq.com/openai/v1",
-          groqKey,
-          model.slice(5),
-          fullSystem,
-          messages,
-          thinkingMode,
-          emit,
-        ),
-    });
-  }
-  if (model.startsWith("cohere/") && cohereKey) {
-    attempts.push({
-      provider: "cohere",
-      run: (emit) =>
-        callCohere(
-          cohereKey,
-          model.slice(7),
-          fullSystem,
-          messages,
-          thinkingMode,
-          emit,
-        ),
-    });
-  }
-  if (model.startsWith("requesty/") && requestyKey) {
-    attempts.push({
-      provider: "requesty",
-      run: (emit) =>
-        callOpenAiCompatible(
-          "https://router.requesty.ai/v1",
-          requestyKey,
-          withoutFreeSuffix(model.slice(9)),
-          fullSystem,
-          messages,
-          thinkingMode,
-          emit,
-        ),
-    });
-  }
-  if (model.startsWith("orcarouter/") && orcarouterKey) {
-    attempts.push({
-      provider: "orcarouter",
-      run: (emit) =>
-        callOpenAiCompatible(
-          "https://api.orcarouter.ai/v1",
-          orcarouterKey,
-          withoutFreeSuffix(model.slice(11)),
-          fullSystem,
-          messages,
-          thinkingMode,
-          emit,
-        ),
-    });
   }
 
-  // Modèle OpenRouter choisi explicitement (y compris les modèles `:free`).
-  if (model.startsWith("openrouter/")) {
-    pushOpenRouter(openRouterModelId(model.slice("openrouter/".length)));
-  }
-
-  // Passerelles gratuites sans clé choisies explicitement dans la palette.
-  if (model.startsWith("flm/")) {
-    attempts.push({ provider: "flm", run: runFlm });
-  }
-  if (model.startsWith("grexlabs/")) {
-    attempts.push({ provider: "grexlabs", run: runGrexlabs });
-  }
-  if (model.startsWith("pollinations/")) {
-    attempts.push({ provider: "pollinations", run: runPollinations });
-  }
-
-  // Repli gratuit OpenRouter (sans clé utilisateur).
-  if (openRouterKey) {
-    const alreadyTried = model.startsWith("openrouter/")
-      ? model.slice("openrouter/".length)
-      : null;
-    for (const freeModel of OPENROUTER_FREE_MODELS) {
-      if (freeModel === alreadyTried) continue;
-      pushOpenRouter(freeModel);
-    }
-  }
-
-  if (model.startsWith("requesty/") && requestyKey) {
-    attempts.push({
-      provider: "requesty",
-      run: (emit) =>
-        callOpenAiCompatible(
-          "https://router.requesty.ai/v1",
-          requestyKey,
-          "google/gemma-4-31b-it",
-          fullSystem,
-          messages,
-          thinkingMode,
-          emit,
-        ),
-    });
-  }
-  if (model.startsWith("orcarouter/") && orcarouterKey) {
-    attempts.push({
-      provider: "orcarouter",
-      run: (emit) =>
-        callOpenAiCompatible(
-          "https://api.orcarouter.ai/v1",
-          orcarouterKey,
-          "z-ai/glm-5.3-flash-free",
-          fullSystem,
-          messages,
-          thinkingMode,
-          emit,
-        ),
-    });
-  }
-
-  if (!model.startsWith("xkiro/") && xkiroKey)
-    attempts.push({
-      provider: "xkiro",
-      run: (emit) =>
-        callOpenAiCompatible(
-          "https://api.xkiro.com/v1",
-          xkiroKey,
-          "qwen/qwen3.8-max:free",
-          fullSystem,
-          messages,
-          thinkingMode,
-          emit,
-        ),
-    });
-  if (!model.startsWith("groq/") && groqKey)
-    attempts.push({
-      provider: "groq",
-      run: (emit) =>
-        callOpenAiCompatible(
-          "https://api.groq.com/openai/v1",
-          groqKey,
-          "openai/gpt-oss-120b",
-          fullSystem,
-          messages,
-          thinkingMode,
-          emit,
-        ),
-    });
-  if (!model.startsWith("orcarouter/") && orcarouterKey)
-    attempts.push({
-      provider: "orcarouter",
-      run: (emit) =>
-        callOpenAiCompatible(
-          "https://api.orcarouter.ai/v1",
-          orcarouterKey,
-          "z-ai/glm-5.3-flash-free",
-          fullSystem,
-          messages,
-          thinkingMode,
-          emit,
-        ),
-    });
-  if (!model.startsWith("requesty/") && requestyKey)
-    attempts.push({
-      provider: "requesty",
-      run: (emit) =>
-        callOpenAiCompatible(
-          "https://router.requesty.ai/v1",
-          requestyKey,
-          "google/gemma-4-31b-it",
-          fullSystem,
-          messages,
-          thinkingMode,
-          emit,
-        ),
-    });
-  if (!model.startsWith("cohere/") && cohereKey)
-    attempts.push({
-      provider: "cohere",
-      run: (emit) =>
-        callCohere(
-          cohereKey,
-          "command-a-03-2025",
-          fullSystem,
-          messages,
-          thinkingMode,
-          emit,
-        ),
-    });
-  if (process.env.LOVABLE_API_KEY)
-    attempts.push({
-      provider: "lovable",
-      run: (emit) =>
-        callGateway(
-          fullSystem,
-          messages,
-          "openai/gpt-6-astra",
-          thinkingMode,
-          emit,
-        ),
-    });
-
-  // Repli sans clé, toujours disponible : même sans aucun secret configuré,
-  // un modèle choisi dans la palette répond (le client n'a jamais de clé).
-  if (!model.startsWith("flm/")) {
-    attempts.push({ provider: "flm", run: runFlm });
-  }
-  if (!model.startsWith("grexlabs/")) {
-    attempts.push({ provider: "grexlabs", run: runGrexlabs });
-  }
-  if (!model.startsWith("pollinations/")) {
-    attempts.push({ provider: "pollinations", run: runPollinations });
-  }
-
-  const errors: string[] = [];
-  for (const attempt of attempts) {
+  const primary = allRoutes[0];
+  const primaryConfigured = Boolean(
+    primary &&
+    routes.some(
+      (candidate) =>
+        candidate.provider === primary.provider &&
+        candidate.model === primary.model &&
+        candidate.mode === primary.mode,
+    ),
+  );
+  const failedProviders: string[] = [];
+  let lastReason = "";
+  for (const [index, route] of routes.entries()) {
     let emitted = false;
     try {
-      const content = await attempt.run(
+      const outcome = await runRoute(
+        route,
+        fullSystem,
+        messages,
+        thinkingMode,
         onDelta
           ? (delta) => {
               emitted = true;
@@ -785,14 +648,48 @@ export async function callLuna(
             }
           : undefined,
       );
-      return { content, provider: attempt.provider, demo: false };
-    } catch (error) {
-      errors.push(
-        `${attempt.provider}: ${error instanceof Error ? error.message : "erreur inconnue"}`,
+      const switchedGateway = Boolean(
+        primary && route.provider !== primary.provider,
       );
+      const fallback = index > 0 || switchedGateway;
+      const reasons: string[] = [];
+      if (switchedGateway && primary && !primaryConfigured) {
+        reasons.push(
+          `${PROVIDER_LABELS[primary.provider]} non configuré sur le serveur`,
+        );
+      }
+      if (failedProviders.length > 0) {
+        reasons.push(`échec de ${failedProviders.join(", ")}`);
+      }
+      const fallbackReason = reasons.join(" ; ");
+      return {
+        content: outcome.content,
+        provider: route.provider,
+        demo: false,
+        model: {
+          requestedModel: model,
+          requestedLabel,
+          mode: route.mode,
+          provider: route.provider,
+          providerLabel: PROVIDER_LABELS[route.provider],
+          sentModel: route.model,
+          servedModel: outcome.servedModel,
+          fallback,
+          ...(failedProviders.length > 0
+            ? { failedProviders: [...failedProviders] }
+            : {}),
+          ...(fallback && fallbackReason ? { fallbackReason } : {}),
+        },
+      };
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : "erreur inconnue";
+      lastReason = reason;
+      const providerLabel = PROVIDER_LABELS[route.provider];
+      failedProviders.push(providerLabel);
       console.warn(
-        "[Luna AI] fournisseur indisponible",
-        attempt.provider,
+        "[Luna AI] route indisponible",
+        providerLabel,
+        route.model,
         error,
       );
       // Un flux déjà commencé ne doit pas être rejoué chez un autre fournisseur
@@ -808,13 +705,10 @@ export async function callLuna(
     }
   }
 
-  console.error(
-    "[Luna AI] tous les fournisseurs sont indisponibles",
-    errors.join(" · "),
-  );
+  const detail = lastReason.trim().slice(0, 180);
   throw new AiGatewayError(
-    502,
-    "Les modèles IA sont momentanément indisponibles. Réessaie dans quelques instants.",
+    503,
+    `Aucune route n'a pu servir « ${requestedLabel} » (${model}). Passerelles essayées : ${failedProviders.join(", ")}.${detail ? ` Détail : ${detail}` : ""}`,
   );
 }
 

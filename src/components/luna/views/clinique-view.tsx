@@ -13,6 +13,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { LuauEditor } from "@/components/luna/luau-highlighter";
 import { MarkdownContent } from "@/components/luna/markdown-content";
 import { DemoBadge } from "@/components/luna/demo-badge";
+import { ModelUsageBadge } from "@/components/luna/model-usage-badge";
 import { ModelIndicator } from "@/components/luna/model-indicator";
 import { CreditsPill } from "@/components/luna/credits-pill";
 import { RetryCountdown } from "@/components/luna/retry-countdown";
@@ -198,6 +199,8 @@ export function CliniqueView() {
                   {copied ? "Copié" : "Copier le code corrigé"}
                 </Button>
               </div>
+
+              <ModelUsageBadge model={result.model} />
 
               <div className="rounded-lg border border-sky-500/25 bg-sky-500/8 p-4">
                 <p className="text-[12px] font-semibold uppercase tracking-wider text-sky-300">1 · Diagnostic</p>

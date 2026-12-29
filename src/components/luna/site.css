@@ -3029,6 +3029,40 @@
   background: rgba(255, 255, 255, 0.025);
   box-shadow: 0 18px 44px -38px rgba(0, 0, 0, 0.9);
 }
+.mwx-model-usage {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  max-width: 100%;
+  padding: 6px 9px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.075);
+  background: rgba(255, 255, 255, 0.03);
+  color: #8b8ba3;
+  font-size: 10.5px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.mwx-model-usage-main {
+  color: #d4d4e4;
+  font-weight: 550;
+}
+.mwx-model-usage-detail {
+  color: #7c7c94;
+  font-size: 9.5px;
+}
+.mwx-model-usage-detail code {
+  color: #b8b8cc;
+  font-size: 9.5px;
+}
+.mwx-model-usage.is-fallback {
+  border-color: rgba(251, 191, 36, 0.32);
+  background: rgba(245, 158, 11, 0.08);
+}
+.mwx-model-usage.is-fallback .mwx-model-usage-main {
+  color: #fcd34d;
+}
 .mwx-prose {
   overflow-wrap: anywhere;
 }

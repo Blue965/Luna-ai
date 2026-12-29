@@ -19,6 +19,7 @@ import { AI_RATE_LIMIT, rateLimit } from "@/server/rate-limit";
 import { getSystemPrompt } from "@/server/prompts";
 import { AiGatewayError, callLuna, extractJsonObject, generateCreationImage, type AiMessage } from "@/server/provider";
 import { runMissionTurn, appendNewPlanMarkers } from "@/server/mission-agent";
+import { modelAvailability } from "@/server/model-routes";
 import { displayUserContent, encodeAnswersMarker, encodeQuestionnaireMarker, extractAnswerPayloads, parseAnswers } from "@/lib/mission-questions";
 import { cleanHistory, conversationPlans } from "@/server/mission-serialize";
 import type { MissionStreamEvent } from "@/lib/mission-stream";
@@ -56,7 +57,7 @@ function aiErrorMessage(error: unknown): string {
 
 function aiError(error: unknown): Response {
   const message = aiErrorMessage(error);
-  if (error instanceof AiGatewayError) return Response.json({ error: message, code: "AI_ERROR" }, { status: error.status === 429 || error.status === 402 ? error.status : 502 });
+  if (error instanceof AiGatewayError) return Response.json({ error: message, code: "AI_ERROR" }, { status: error.status === 429 || error.status === 402 || error.status === 503 ? error.status : 502 });
   return Response.json({ error: message, code: "SERVER_ERROR" }, { status: 500 });
 }
 
@@ -150,6 +151,7 @@ export async function config(): Promise<Response> {
       openrouter: process.env.OPENROUTER_API_KEY, xkiro: process.env.XKIRO_API_KEY,
     }).filter(([, key]) => !key?.trim()).map(([prefix]) => prefix),
     robloxOAuthConfigured: isRobloxOAuthConfigured(),
+    modelAvailability: modelAvailability(),
     aiProvider: "lovable",
     version: "1.2.0",
   };
@@ -183,7 +185,7 @@ export async function generate(request: Request): Promise<Response> {
     conversationId: "", script,
     explication: asStr(json?.explication, "Explication indisponible."),
     emplacement: asStr(json?.emplacement, "Emplacement à déterminer selon ton projet."),
-    remarques: strArr(json?.remarques, 6), provider: ai.provider, demo: ai.demo,
+    remarques: strArr(json?.remarques, 6), provider: ai.provider, demo: ai.demo, model: ai.model,
   };
   const id = await createConversation(user.id, "atelier", description.slice(0, 60) + (description.length > 60 ? "…" : ""),
     { scriptType: input.scriptType, level: input.level, focus: input.focus, provider: ai.provider, demo: ai.demo },
@@ -221,7 +223,7 @@ export async function debug(request: Request): Promise<Response> {
     conversationId: "", diagnostic: asStr(json?.diagnostic, "Diagnostic indisponible."),
     causeProbable: asStr(json?.causeProbable, "Cause non identifiée."), codeCorrige,
     explication: asStr(json?.explication, ""), emplacement: asStr(json?.emplacement, "Conserve l'emplacement actuel du script."),
-    conseils: strArr(json?.conseils, 8), provider: ai.provider, demo: ai.demo,
+    conseils: strArr(json?.conseils, 8), provider: ai.provider, demo: ai.demo, model: ai.model,
   };
   const id = await createConversation(user.id, "clinique", `Bug : ${errorMessage.slice(0, 52)}${errorMessage.length > 52 ? "…" : ""}`,
     { provider: ai.provider, demo: ai.demo },
@@ -263,7 +265,7 @@ export async function gameplay(request: Request): Promise<Response> {
   } else {
     await addMessages(conversationId, pair);
   }
-  const reply: GameplayReply = { conversationId, reply: ai.content, provider: ai.provider, demo: ai.demo };
+  const reply: GameplayReply = { conversationId, reply: ai.content, provider: ai.provider, demo: ai.demo, model: ai.model };
   return withCreditHeaders(Response.json(reply), debit.credits);
 }
 
@@ -359,7 +361,7 @@ async function completeTurn(conversationId: string, turnStart: Date, turn: Await
   }
   const plans = await conversationPlans(conversationId);
   const pending = plans.filter((p) => p.status === "proposed").at(-1) ?? null;
-  const response: MissionChatResponse = { conversationId, reply, plans, activity: turn.activity, games: await conversationGameExports(conversationId), pendingPlanId: pending?.id ?? null, provider: turn.provider, demo: turn.demo };
+  const response: MissionChatResponse = { conversationId, reply, plans, activity: turn.activity, games: await conversationGameExports(conversationId), pendingPlanId: pending?.id ?? null, provider: turn.provider, demo: turn.demo, model: turn.model };
   return response;
 }
 
