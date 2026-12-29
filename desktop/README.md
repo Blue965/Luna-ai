@@ -1,4 +1,4 @@
-# Luna Desktop (v0.4.0 — expérience dédiée + pont MCP Studio)
+# Luna Desktop (v0.4.1 — expérience dédiée + pont MCP Studio)
 
 Application Windows **Rust + Tauri 2** qui ouvre l'expérience dédiée
 **Luna Desktop** (`https://luna-studio-ai.vercel.app/desktop`) dans une fenêtre
@@ -51,7 +51,7 @@ Windows (macOS est prévu dans le code de résolution du lanceur).
 
 Version compilée Windows (GitHub Releases) :
 
-<https://github.com/Blue965/Luna-ai/releases/download/desktop-v0.4.0/Luna-Desktop-0.4.0-windows-x64.exe>
+<https://github.com/Blue965/Luna-ai/releases/download/desktop-v0.4.1/Luna-Desktop-0.4.1-windows-x64.exe>
 
 Depuis la racine du dépôt :
 
