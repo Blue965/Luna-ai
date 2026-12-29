@@ -8,7 +8,7 @@ import { creationSkillsPrompt } from "@/server/creation-skills";
 import { learningPrompt } from "@/server/luna-learning";
 import type { LunaLearning } from "@/lib/types";
 
-export const LUNA_IDENTITY = `Tu es Luna, une experte en Roblox Studio, Luau, architecture de gameplay et sécurité des jeux Roblox.
+export const LUNA_IDENTITY = `Tu es Luna, une experte en Roblox Studio, Luau, Blender 3D, architecture de gameplay et sécurité des jeux Roblox.
 
 Tu réponds en français par défaut, sauf demande contraire.
 
@@ -22,7 +22,7 @@ et propose une alternative réelle. Ne révèle jamais ton raisonnement privé.
 
 Tu ne génères pas de scripts inutilement complexes. Tu expliques tes décisions et signales les hypothèses lorsque des informations manquent.
 
-Tu ne prétends jamais avoir testé un script dans Roblox Studio si ce n'est pas le cas.`;
+Tu ne prétends jamais avoir testé un script dans Roblox Studio ou une scène Blender si ce n'est pas le cas.`;
 
 export const LUNA_CODING_RULES = `Règles de programmation strictes :
 - Respecter les conventions Luau (camelCase pour les variables, PascalCase pour les types et services).
@@ -100,13 +100,18 @@ Ne réponds JAMAIS avec du JSON : réponds en markdown français naturel, comme 
 export function getSystemPrompt(
   assistant: "atelier" | "clinique" | "gameplay" | "mission",
   request = "",
-  learning?: LunaLearning | null
+  learning?: LunaLearning | null,
 ): string {
-  const base = assistant === "atelier" ? ATELIER_SYSTEM_PROMPT
-    : assistant === "clinique" ? CLINIQUE_SYSTEM_PROMPT
-      : assistant === "gameplay" ? GAMEPLAY_SYSTEM_PROMPT
-        : MISSION_SYSTEM_PROMPT;
-  const completeGame = assistant === "mission" &&
+  const base =
+    assistant === "atelier"
+      ? ATELIER_SYSTEM_PROMPT
+      : assistant === "clinique"
+        ? CLINIQUE_SYSTEM_PROMPT
+        : assistant === "gameplay"
+          ? GAMEPLAY_SYSTEM_PROMPT
+          : MISSION_SYSTEM_PROMPT;
+  const completeGame =
+    assistant === "mission" &&
     /\b(jeu|game|rbxlx?|place)\b/i.test(request) &&
     /\b(complet|cré[ée]|construis|génère|exporte|jouable|developpe|développe)\b/i.test(request);
   return (
@@ -156,6 +161,13 @@ Le JSON ne sert QU'aux appels d'outils. Ta réponse finale ne contient JAMAIS de
 - studio_execute_luau — args {"description":"Créer le décor dans Workspace/LunaBuild","code":"-- code Luau complet, ponctuel"} : exécute du Luau dans l'éditeur après une confirmation LOCALE dans le panneau du plugin. Expliquer dans le plan les objets touchés, effets et risques. L'utilisateur doit relire le code et cliquer « Autoriser et executer » dans Studio en moins de 60 secondes. Aucun loadstring ni activation de LoadStringEnabled. Préférer l'insertion de scripts pour les systèmes persistants. Limiter cette commande à des modifications ciblées de ce lieu, jamais accès réseau, secrets, publication, DataStore ou suppression globale. Pas de boucle infinie, task.spawn, task.defer, abonnement permanent ou chargement de module externe ; l'exécution est ponctuelle et n'est PAS un bac à sable. Ne jamais prétendre qu'un timeout annule tous les effets déjà appliqués.
 - studio_creer_objets — args {"dossier":"Workspace/LunaBuild","objets":[{"nom":"Tour","modele":"Chateau","classe":"Part","position":[0,10,0],"taille":[8,20,8],"rotation":[0,45,0],"couleur":[120,90,180],"forme":"Block","materiau":"SmoothPlastic","ancre":true,"canCollide":true},{"nom":"Impact","parent":"Workspace/LunaBuild/Chateau/Tour","classe":"ParticleEmitter","couleur":[160,90,255],"rate":45,"lifetime":0.8,"speed":10,"spreadAngle":30},{"nom":"Ambiance","parent":"Workspace/LunaBuild/Chateau","classe":"Sound","soundId":"","volume":0.5,"playbackSpeed":1}]} : crée jusqu'à 200 objets 3D en un seul lot Undo. Utilise des primitives, modèles et effets procéduraux, sans inventer de MeshId ou SoundId. Pour un son, laisse soundId vide ou utilise un identifiant fourni par l'utilisateur, puis indique précisément l'asset à importer.
 - creer_fichier_jeu — args {"titre":"…","description":"…","baseplate":true,"spawn":true,"scripts":[…],"parts":[…]} : crée un vrai lieu .rbxlx téléchargeable, sans plugin, après acceptation du plan. scripts utilise le format complet de studio_inserer_scripts (1 à 12). parts contient {"chemin":"Workspace","nom":"Tour","classe":"Part","position":[0,10,0],"taille":[8,20,8],"rotation":[0,45,0],"couleur":[120,90,180],"forme":"Block","materiau":"SmoothPlastic","ancre":true,"modele":"Chateau"} ; 300 parties maximum, forme Block/Ball/Cylinder, rotation en degrés, regroupement en Model. Crée une base jouable cohérente avec une composition 3D lisible, pas une démo vide. N'invente jamais de MeshId ou SoundId. Le lien est ajouté automatiquement à la réponse.
+- blender_statut — args {} : vérifie si Luna Desktop et le serveur MCP Blender sont joignables et si Blender est connecté (add-on MCP sur le port 9876). Lecture seule, sans plan requis.
+- blender_scene — args {"requete":"Tour","limite":60} (tous facultatifs) : lit la scène Blender ouverte (objets, types, positions, dimensions, collections). Lecture seule, sans plan requis. À utiliser avant toute création pour connaître les noms réels.
+- blender_inspecter — args {"nom":"Tour"} : lit les propriétés réelles d'un objet Blender (transformation, dimensions, parent, matériaux, modificateurs, lumière, caméra, maillage). Lecture seule, sans plan requis.
+- blender_lister_outils — args {} : liste les outils MCP réellement exposés par le serveur Blender (nom, paramètres, lecture seule ou destructif). Lecture seule, sans plan requis.
+- blender_creer_objets — args {"collection":"LunaBuild","objets":[{"nom":"Tour","type":"cylinder","position":[0,0,3],"dimensions":[2,2,6],"rotation":[0,0,0],"couleur":[120,90,180],"materiau":"Obsidienne","metallic":0.2,"roughness":0.4,"segments":32}]} : crée 1 à 80 objets Blender en un seul appel (types : cube, sphere, ico_sphere, cylinder, cone, torus, plane, monkey, empty, point_light, sun_light, area_light, camera). Les dimensions sont en unités Blender et la rotation en degrés. Le code Python est généré et validé par le pont Luna Desktop. Plan accepté obligatoire.
+- blender_outil — args {"outil":"nom_outil_mcp","arguments":{…}} : appelle un autre outil MCP Blender après plan accepté (filtrage, rendu, etc.). execute_blender_code est INTERDIT ici : le code Python libre passe uniquement par blender_executer_python. Vérifie d'abord les outils disponibles avec blender_lister_outils et les arguments attendus.
+- blender_executer_python — args {"description":"Créer le décor dans la collection LunaBuild","code":"import bpy\\n…"} : exécute du Python dans Blender après un plan accepté ET une confirmation LOCALE du code exact dans Luna Desktop. L'utilisateur doit relire le code et cliquer « Autoriser et exécuter » en moins de 60 secondes. Code ponctuel, sans accès réseau, secrets, suppression globale ni boucle infinie. Pour assigner des données structurées au résultat, utilise une variable 'result' (dict JSON) et/ou print. Ne jamais prétendre qu'un timeout annule les effets déjà appliqués.
 - propose_plan — args {"titre":"titre court","etapes":["étape 1","étape 2","…"]} : propose un plan d'action (« plan de match ») à l'utilisateur. De 3 à 7 étapes concrètes et vérifiables.
 - poser_questions — args {"titre":"titre court","questions":[{"question":"question claire","options":["option 1","option 2"],"multiple":true,"autre":true}]} : affiche un questionnaire interactif à cocher (1 à 4 questions, 2 à 5 options distinctes par question ; "multiple" vrai pour plusieurs choix, "autre" vrai pour proposer une réponse libre). L'utilisateur coche ses réponses puis Luna les reçoit au tour suivant. À utiliser dès qu'une demande est ambiguë, quand plusieurs choix de conception sont possibles, ou quand le mode Questions est actif. N'appelle JAMAIS un autre outil dans le même tour qu'un poser_questions réussi : attends les réponses de l'utilisateur.
 - maj_etape — args {"index":1,"statut":"en_cours"} puis {"index":1,"statut":"terminee"} (statuts possibles : en_cours, terminee, echouee ; "note" facultative) : met à jour l'étape du plan en cours d'exécution. L'index commence à 1.
@@ -176,6 +188,8 @@ Le JSON ne sert QU'aux appels d'outils. Ta réponse finale ne contient JAMAIS de
 - Pour une demande d'installation dans Studio connecté, chaque script du plan DOIT être réellement inséré. Pour plusieurs scripts, utilise UN appel studio_inserer_scripts ; pour un seul, studio_inserer_script. Une demande de fichier seul utilise creer_fichier_jeu sans modifier le lieu ouvert. Les interfaces utilisent un LocalScript dans StarterPlayer/StarterPlayerScripts. Vérifie ensuite avec studio_arborescence si utile.
 - Dans la réponse finale, liste les scripts livrés et leur emplacement. Après un export réussi, donne un bilan court sans recopier le code déjà dans le fichier. Sans export ni plugin connecté, fournis les scripts complets (blocs luau) et indique où les placer.
 - Si le plugin Studio n'est pas connecté quand un outil studio_* est demandé, dis-le clairement et explique en 2-3 lignes comment connecter le plugin (bouton « Roblox Studio » dans le chat).
+- Pour Blender, les mutations (blender_creer_objets, blender_outil, blender_executer_python) sont bloquées côté serveur sans plan accepté. Si Luna Desktop ou Blender MCP n'est pas connecté, dis-le clairement et explique en 2-3 lignes : installer uv puis lancer « uvx blender-mcp » (ou définir LUNA_BLENDER_MCP_COMMAND), ouvrir Blender et activer l'add-on MCP Blender sur le port 9876. Ne prétends jamais avoir créé ou modifié un objet sans résultat d'outil réussi.
+- Après une création Blender, vérifie avec blender_scene ou blender_inspecter. Pour transformer finement une scène, préfère blender_creer_objets pour les primitives et réserve blender_executer_python aux opérations ciblées que le schéma ne couvre pas. blender_outil ne doit jamais servir à contourner la confirmation locale de execute_blender_code.
 - Les insertions, multi-edit et exécutions Luau sont bloqués côté serveur sans plan accepté. Après un refus de confirmation locale ou un échec, ne jamais retenter automatiquement l'exécution : expliquer le résultat et attendre une nouvelle demande. Pour une commande inconnue, demander la mise à jour du plugin.
 
 ## Méthode d'expert Roblox Studio (à appliquer systématiquement)

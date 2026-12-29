@@ -1,32 +1,41 @@
-﻿/**
- * Pont Luna Desktop â†’ serveur Luna â†’ Roblox Studio (MCP local).
+/**
+ * Pont Luna Desktop → serveur Luna → Roblox Studio (MCP local).
  *
- * Le desktop charge le site Luna dans une WebView Tauri : ce module exÃ©cute
- * dans cette WebView, authentifiÃ© par la session Clerk de l'utilisateur. Il
- * joue le rÃ´le d'un Â« transport plugin Â» en rÃ©utilisant les endpoints publics
- * existants (`/api/public/poll`, `/api/public/result`) et les mÃªmes tables
+ * Le desktop charge le site Luna dans une WebView Tauri : ce module exécute
+ * dans cette WebView, authentifié par la session Clerk de l'utilisateur. Il
+ * joue le rôle d'un « transport plugin » en réutilisant les endpoints publics
+ * existants (`/api/public/poll`, `/api/public/result`) et les mêmes tables
  * (`studio_connections`, `studio_commands`, `studio_logs`) que le plugin Lua.
  *
- * - Aucun port rÃ©seau n'est ouvert : seul le client MCP local `StudioMCP.exe`
- *   est lancÃ© en `stdio` par le backend Rust.
- * - Les commandes mutantes et `execute_luau` ne s'exÃ©cutent qu'aprÃ¨s un plan
- *   acceptÃ© cÃ´tÃ© serveur ; `execute_luau` exige en plus une confirmation
- *   locale du code exact et un reÃ§u persistant anti-rejeu.
+ * - Aucun port réseau n'est ouvert : seul le client MCP local `StudioMCP.exe`
+ *   est lancé en `stdio` par le backend Rust.
+ * - Les commandes mutantes et `execute_luau` ne s'exécutent qu'après un plan
+ *   accepté côté serveur ; `execute_luau` exige en plus une confirmation
+ *   locale du code exact et un reçu persistant anti-rejeu.
  */
 import { apiFetch } from "@/lib/api-client";
+import { BLENDER_INSTALL_HINT, isForbiddenBlenderMcpTool } from "@/lib/blender-rules";
 import {
+  callBlenderTool,
   callStudioTool,
   normalizeDesktopError,
+  probeBlender,
+  type BlenderSnapshot,
   type DesktopStudioToolResult,
 } from "@/lib/desktop-bridge";
 
 const POLL_INTERVAL_MS = 1_500;
 const CONNECTION_REFRESH_MS = 15_000;
 const STUDIO_REFRESH_MS = 10_000;
+const STUDIO_FAILURE_REFRESH_MS = 4_000;
+const BLENDER_REFRESH_MS = 15_000;
+const BLENDER_FAILURE_REFRESH_MS = 8_000;
 const CONSOLE_INTERVAL_MS = 4_000;
-const LUAU_REVIEW_MAX_MS = 60_000;
-const DESKTOP_STUDIO_VERSION = "LunaDesktop 0.4.0 (MCP)";
+const REVIEW_MAX_MS = 60_000;
+const DESKTOP_STUDIO_VERSION = "LunaDesktop 0.4.1 (MCP)";
 const RECEIPT_KEY = "luna.desktop.luauReceipts.v1";
+const BLENDER_RECEIPT_KEY = "luna.desktop.blenderReceipts.v1";
+const BLENDER_RESULT_MARKER = "LUNA_BLENDER_RESULT:";
 const MAX_LOGS_PER_POLL = 60;
 const MAX_RESULT_CACHE = 400;
 const SERVICES = [
@@ -42,20 +51,21 @@ const SERVICES = [
 ] as const;
 
 export type BridgePhase =
-  | "inactive"
-  | "starting"
-  | "connecting"
-  | "online"
-  | "error"
-  | "unauthorized";
+  "inactive" | "starting" | "connecting" | "online" | "error" | "unauthorized";
 
-export interface LuauReviewRequest {
+export type ReviewLanguage = "luau" | "python";
+
+export interface CommandReviewRequest {
   commandId: string;
   code: string;
   description: string;
+  language: ReviewLanguage;
   expiresAt: number;
   deadline: number;
 }
+
+/** Ancien nom conservé pour les consommateurs du panneau Luau. */
+export type LuauReviewRequest = CommandReviewRequest;
 
 export interface DesktopBridgeState {
   phase: BridgePhase;
@@ -65,11 +75,17 @@ export interface DesktopBridgeState {
   placeId: number | null;
   studioId: string | null;
   studioMode: string | null;
+  studioConnected: boolean;
+  blenderConnected: boolean;
+  blenderServerName: string | null;
+  blenderServerVersion: string | null;
+  blenderToolCount: number;
+  blenderError: string | null;
   lastHeartbeatAt: number | null;
   lastCommandAt: number | null;
   executedCount: number;
   logsSent: number;
-  review: LuauReviewRequest | null;
+  review: CommandReviewRequest | null;
 }
 
 interface CommandOutcome {
@@ -100,7 +116,7 @@ interface ConnectionStatus {
   lastSeenAt: string | null;
 }
 
-interface ReviewEntry extends LuauReviewRequest {
+interface ReviewEntry extends CommandReviewRequest {
   resolve: (approved: boolean) => void;
   timer: ReturnType<typeof setTimeout>;
 }
@@ -113,6 +129,12 @@ const INITIAL_STATE: DesktopBridgeState = {
   placeId: null,
   studioId: null,
   studioMode: null,
+  studioConnected: false,
+  blenderConnected: false,
+  blenderServerName: null,
+  blenderServerVersion: null,
+  blenderToolCount: 0,
+  blenderError: null,
   lastHeartbeatAt: null,
   lastCommandAt: null,
   executedCount: 0,
@@ -142,14 +164,14 @@ function parseJsonFromTool<T>(text: string): T {
     const start = trimmed.indexOf("[");
     const end = trimmed.lastIndexOf("]");
     if (start >= 0 && end > start) return JSON.parse(trimmed.slice(start, end + 1)) as T;
-    throw new Error(`RÃ©ponse Studio illisible : ${trimmed.slice(0, 180)}`);
+    throw new Error(`Réponse Studio illisible : ${trimmed.slice(0, 180)}`);
   }
 }
 
 function stripScriptLineNumbers(text: string): string {
   return text
     .split(/\r?\n/)
-    .map((line) => line.replace(/^\s*\d+â†’/, ""))
+    .map((line) => line.replace(/^\s*\d+→/, ""))
     .join("\n");
 }
 
@@ -176,9 +198,9 @@ function findLineOverlap(previous: string[], next: string[]): number {
   return 0;
 }
 
-function readReceipts(): Record<string, number> {
+function readReceipts(storageKey: string): Record<string, number> {
   try {
-    const raw = localStorage.getItem(RECEIPT_KEY);
+    const raw = localStorage.getItem(storageKey);
     if (!raw) return {};
     const parsed: unknown = JSON.parse(raw);
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
@@ -192,9 +214,9 @@ function readReceipts(): Record<string, number> {
   }
 }
 
-/** Enregistre le reÃ§u AVANT exÃ©cution. Renvoie false si dÃ©jÃ  tentÃ© ou non persistant. */
-function recordLuauReceipt(commandId: string): boolean {
-  const receipts = readReceipts();
+/** Enregistre le reçu AVANT exécution. Renvoie false si déjà tenté ou non persistant. */
+function recordReceipt(storageKey: string, commandId: string): boolean {
+  const receipts = readReceipts(storageKey);
   if (receipts[commandId]) return false;
   const now = Math.floor(Date.now() / 1_000);
   for (const [key, timestamp] of Object.entries(receipts)) {
@@ -202,11 +224,191 @@ function recordLuauReceipt(commandId: string): boolean {
   }
   receipts[commandId] = now;
   try {
-    localStorage.setItem(RECEIPT_KEY, JSON.stringify(receipts));
+    localStorage.setItem(storageKey, JSON.stringify(receipts));
   } catch {
     return false;
   }
-  return readReceipts()[commandId] === now;
+  return readReceipts(storageKey)[commandId] === now;
+}
+
+function recordLuauReceipt(commandId: string): boolean {
+  return recordReceipt(RECEIPT_KEY, commandId);
+}
+
+function recordBlenderReceipt(commandId: string): boolean {
+  return recordReceipt(BLENDER_RECEIPT_KEY, commandId);
+}
+
+/** Version annoncée au serveur : jetons lus par `desktopSupportsBlender`. */
+export function formatDesktopVersion(studio: boolean, blender: boolean): string {
+  const engines = [studio ? "Studio" : "", blender ? "Blender" : ""].filter(Boolean);
+  return [DESKTOP_STUDIO_VERSION, ...engines].join(" ");
+}
+
+export function findBlenderTool(
+  snapshot: Pick<BlenderSnapshot, "tools"> | null,
+  candidates: readonly string[],
+): string | null {
+  if (!snapshot) return null;
+  const available = new Set(snapshot.tools.map((tool) => tool.name));
+  return candidates.find((name) => available.has(name)) ?? null;
+}
+
+function truncateText(text: string, max: number): string {
+  if (text.length <= max) return text;
+  return `${text.slice(0, Math.max(0, max - 1))}…`;
+}
+
+function extractBalancedObject(text: string): string | null {
+  const start = text.indexOf("{");
+  if (start < 0) return null;
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let index = start; index < text.length; index += 1) {
+    const char = text[index];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (char === "\\") escaped = true;
+      else if (char === '"') inString = false;
+      continue;
+    }
+    if (char === '"') {
+      inString = true;
+      continue;
+    }
+    if (char === "{") depth += 1;
+    else if (char === "}") {
+      depth -= 1;
+      if (depth === 0) return text.slice(start, index + 1);
+    }
+  }
+  return null;
+}
+
+interface BlenderInterpretation {
+  ok: boolean;
+  data?: Record<string, unknown>;
+  text: string;
+  error?: string;
+}
+
+function inspectBlenderValue(value: unknown, depth = 0): BlenderInterpretation | null {
+  if (depth > 4 || value === null || value === undefined) return null;
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!trimmed) return null;
+    if (trimmed.startsWith("{")) {
+      try {
+        return inspectBlenderValue(JSON.parse(trimmed), depth + 1);
+      } catch {
+        // Le texte peut contenir autre chose autour du JSON.
+      }
+    }
+    const markerIndex = value.indexOf(BLENDER_RESULT_MARKER);
+    if (markerIndex >= 0) {
+      const after = value.slice(markerIndex + BLENDER_RESULT_MARKER.length);
+      const jsonText = extractBalancedObject(after);
+      if (jsonText) {
+        try {
+          const parsed = JSON.parse(jsonText);
+          return {
+            ...(inspectBlenderValue(parsed, depth + 1) ?? { ok: true, text: jsonText }),
+            text: value,
+          };
+        } catch {
+          // Retombe sur le texte brut ci-dessous.
+        }
+      }
+    }
+    return null;
+  }
+  if (typeof value !== "object" || Array.isArray(value)) return null;
+  const record = value as Record<string, unknown>;
+  if (record.status === "error") {
+    const message =
+      typeof record.message === "string" && record.message
+        ? record.message
+        : typeof record.error === "string" && record.error
+          ? record.error
+          : "Erreur renvoyée par Blender.";
+    const extra = [record.stdout, record.stderr]
+      .filter((entry): entry is string => typeof entry === "string" && entry.trim().length > 0)
+      .join("\n");
+    return {
+      ok: false,
+      error: extra ? `${message}\n${extra}` : message,
+      text: extra,
+      data: record,
+    };
+  }
+  if (record.succes === false) {
+    return {
+      ok: false,
+      data: record,
+      error: typeof record.erreur === "string" ? record.erreur : "Échec de l'opération Blender.",
+      text: "",
+    };
+  }
+  if (record.succes === true) {
+    return { ok: true, data: record, text: "" };
+  }
+  if (record.executed === false) {
+    return {
+      ok: false,
+      data: record,
+      error: "Blender a signalé que le code n'a pas été exécuté.",
+      text: "",
+    };
+  }
+  if ("result" in record) {
+    const inner = record.result;
+    if (typeof inner === "string") {
+      const interpreted = inspectBlenderValue(inner, depth + 1);
+      if (interpreted) return { ...interpreted, data: interpreted.data ?? record };
+      return { ok: true, data: record, text: inner };
+    }
+    if (inner && typeof inner === "object" && !Array.isArray(inner)) {
+      const interpreted = inspectBlenderValue(inner, depth + 1);
+      if (interpreted)
+        return { ...interpreted, data: interpreted.data ?? (inner as Record<string, unknown>) };
+      return { ok: true, data: inner as Record<string, unknown>, text: "" };
+    }
+  }
+  if (record.executed === true) {
+    return { ok: true, data: record, text: typeof record.stdout === "string" ? record.stdout : "" };
+  }
+  return null;
+}
+
+export function interpretBlenderExecution(result: DesktopStudioToolResult): BlenderInterpretation {
+  const text = typeof result.text === "string" ? result.text : "";
+  if (result.structured !== undefined && result.structured !== null) {
+    const interpreted = inspectBlenderValue(result.structured);
+    if (interpreted) {
+      const resolvedText =
+        interpreted.text ||
+        (interpreted.data && typeof interpreted.data.result === "string"
+          ? interpreted.data.result
+          : "") ||
+        text;
+      return { ...interpreted, text: resolvedText || interpreted.text };
+    }
+  }
+  const interpretedText = inspectBlenderValue(text);
+  if (interpretedText) {
+    return { ...interpretedText, text: interpretedText.text || text };
+  }
+  const trimmed = text.trim();
+  if (
+    result.isError ||
+    /^(Error executing code|Error:|Rejected by safe mode|Error getting|Error searching|ConnectionError)/i.test(
+      trimmed,
+    )
+  ) {
+    return { ok: false, error: trimmed || "Erreur d'exécution Blender.", text: trimmed };
+  }
+  return { ok: true, text };
 }
 
 export function buildSelectionScript(): string {
@@ -601,6 +803,227 @@ return HttpService:JSONEncode({ succes = true, crees = #created, chemins = paths
 `.trim();
 }
 
+function pythonData(value: unknown): string {
+  return JSON.stringify(JSON.stringify(value));
+}
+
+const BLENDER_SCRIPT_FOOTER = `
+print(${JSON.stringify(BLENDER_RESULT_MARKER)} + json.dumps(result, ensure_ascii=False, default=str))
+result
+`.trim();
+
+const BLENDER_OBJECT_MODE = `    if bpy.context.object is not None and bpy.context.object.mode != "OBJECT":
+        try:
+            bpy.ops.object.mode_set(mode="OBJECT")
+        except Exception:
+            pass`;
+
+/**
+ * Script Blender généré à partir d'un schéma Zod validé. Aucune donnée libre
+ * n'est concaténée dans le code : le JSON est relu via `json.loads` dans un
+ * littéral de chaîne échappé.
+ */
+export function buildBlenderObjectsScript(payload: Record<string, unknown>): string {
+  return `
+import bpy, json, math
+data = json.loads(${pythonData(payload)})
+result = {}
+try:
+${BLENDER_OBJECT_MODE}
+    scene = bpy.context.scene
+    coll_name = data.get("collection") or "LunaBuild"
+    collection = bpy.data.collections.get(coll_name)
+    if collection is None:
+        collection = bpy.data.collections.new(coll_name)
+        scene.collection.children.link(collection)
+    def srgb(channel):
+        return max(0.0, min(1.0, float(channel) / 255.0)) ** 2.2
+    def apply_material(obj, spec, rgb):
+        mat_name = spec.get("materiau") or (obj.name + "_Matiere")
+        mat = bpy.data.materials.get(mat_name)
+        if mat is None:
+            mat = bpy.data.materials.new(mat_name)
+        mat.use_nodes = True
+        bsdf = mat.node_tree.nodes.get("Principled BSDF") if mat.node_tree else None
+        color = (srgb(rgb[0]), srgb(rgb[1]), srgb(rgb[2]), 1.0)
+        if bsdf is not None:
+            if "Base Color" in bsdf.inputs:
+                bsdf.inputs["Base Color"].default_value = color
+            if spec.get("metallic") is not None and "Metallic" in bsdf.inputs:
+                bsdf.inputs["Metallic"].default_value = float(spec["metallic"])
+            if spec.get("roughness") is not None and "Roughness" in bsdf.inputs:
+                bsdf.inputs["Roughness"].default_value = float(spec["roughness"])
+            emission = spec.get("emission")
+            if emission is not None and float(emission) > 0:
+                for key in ("Emission Color", "Emission"):
+                    if key in bsdf.inputs:
+                        bsdf.inputs[key].default_value = color
+                        break
+                if "Emission Strength" in bsdf.inputs:
+                    bsdf.inputs["Emission Strength"].default_value = float(emission)
+        mat.diffuse_color = color
+        if obj.data is not None and hasattr(obj.data, "materials"):
+            obj.data.materials.append(mat)
+    def link_object(obj):
+        for coll in list(obj.users_collection):
+            coll.objects.unlink(obj)
+        collection.objects.link(obj)
+    created = []
+    for spec in data.get("objets", []):
+        name = str(spec.get("nom") or "Objet")
+        kind = str(spec.get("type") or "cube")
+        pos = spec.get("position") or [0.0, 0.0, 0.0]
+        rot = spec.get("rotation") or [0.0, 0.0, 0.0]
+        dims = spec.get("dimensions")
+        rgb = spec.get("couleur") or [180, 180, 180]
+        segments = int(spec.get("segments") or 32)
+        radians = [math.radians(float(value)) for value in rot]
+        obj = None
+        if kind == "cube":
+            bpy.ops.mesh.primitive_cube_add(size=1.0, location=pos)
+            obj = bpy.context.active_object
+        elif kind == "sphere":
+            bpy.ops.mesh.primitive_uv_sphere_add(segments=segments, ring_count=max(4, min(64, segments // 2)), radius=0.5, location=pos)
+            obj = bpy.context.active_object
+        elif kind == "ico_sphere":
+            bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2, radius=0.5, location=pos)
+            obj = bpy.context.active_object
+        elif kind == "cylinder":
+            bpy.ops.mesh.primitive_cylinder_add(vertices=segments, radius=0.5, depth=1.0, location=pos)
+            obj = bpy.context.active_object
+        elif kind == "cone":
+            bpy.ops.mesh.primitive_cone_add(vertices=segments, radius1=0.5, radius2=0.0, depth=1.0, location=pos)
+            obj = bpy.context.active_object
+        elif kind == "torus":
+            bpy.ops.mesh.primitive_torus_add(major_radius=0.5, minor_radius=0.18, major_segments=segments, minor_segments=max(8, min(32, segments // 2)), location=pos)
+            obj = bpy.context.active_object
+        elif kind == "plane":
+            bpy.ops.mesh.primitive_plane_add(size=1.0, location=pos)
+            obj = bpy.context.active_object
+        elif kind == "monkey":
+            bpy.ops.mesh.primitive_monkey_add(size=1.0, location=pos)
+            obj = bpy.context.active_object
+        elif kind == "empty":
+            obj = bpy.data.objects.new(name, None)
+        elif kind in ("point_light", "sun_light", "area_light"):
+            light_type = {"point_light": "POINT", "sun_light": "SUN", "area_light": "AREA"}[kind]
+            light = bpy.data.lights.new(name, light_type)
+            light.energy = float(spec.get("energie") or (3.0 if light_type == "SUN" else 1000.0))
+            light.color = (srgb(rgb[0]), srgb(rgb[1]), srgb(rgb[2]))
+            if light_type == "AREA" and hasattr(light, "size"):
+                light.size = 2.0
+            obj = bpy.data.objects.new(name, light)
+        elif kind == "camera":
+            camera = bpy.data.cameras.new(name)
+            camera.lens = float(spec.get("focale") or 50.0)
+            obj = bpy.data.objects.new(name, camera)
+        else:
+            raise ValueError("Type d'objet Blender inconnu : " + kind)
+        if obj is None:
+            raise RuntimeError("Creation impossible pour " + name)
+        obj.name = name
+        link_object(obj)
+        obj.location = pos
+        obj.rotation_mode = "XYZ"
+        obj.rotation_euler = radians
+        if dims is not None and kind not in ("empty", "point_light", "sun_light", "area_light", "camera") and hasattr(obj, "dimensions"):
+            obj.dimensions = dims
+        if kind not in ("empty", "point_light", "sun_light", "area_light", "camera"):
+            apply_material(obj, spec, rgb)
+        created.append(obj.name)
+    bpy.context.view_layer.update()
+    result = {"succes": True, "crees": created, "collection": collection.name, "nombre": len(created)}
+except Exception as exc:
+    result = {"succes": False, "erreur": str(exc)}
+${BLENDER_SCRIPT_FOOTER}
+`.trim();
+}
+
+export function buildBlenderInspectScript(name: string): string {
+  return `
+import bpy, json, math
+nom = json.loads(${pythonData(name)})
+result = {}
+try:
+    obj = bpy.data.objects.get(nom)
+    if obj is None:
+        result = {"succes": False, "erreur": "Objet Blender introuvable : " + str(nom)}
+    else:
+        def visible():
+            try:
+                return bool(obj.visible_get())
+            except Exception:
+                return not obj.hide_get()
+        details = {
+            "nom": obj.name,
+            "type": obj.type,
+            "position": [round(float(v), 4) for v in obj.matrix_world.translation],
+            "rotation_deg": [round(math.degrees(float(v)), 2) for v in obj.rotation_euler],
+            "echelle": [round(float(v), 4) for v in obj.scale],
+            "dimensions": [round(float(v), 4) for v in obj.dimensions],
+            "parent": obj.parent.name if obj.parent else None,
+            "enfants": [child.name for child in obj.children][:50],
+            "collections": [coll.name for coll in obj.users_collection],
+            "visible": visible(),
+            "cache_render": bool(obj.hide_render),
+            "materiaux": [mat.name for mat in obj.data.materials if mat] if getattr(obj.data, "materials", None) else [],
+            "modificateurs": [{"nom": mod.name, "type": mod.type, "actif": bool(mod.show_viewport)} for mod in obj.modifiers][:30],
+            "contraintes": [{"nom": item.name, "type": item.type} for item in obj.constraints][:30],
+        }
+        if obj.type == "LIGHT" and obj.data is not None:
+            details["lumiere"] = {
+                "type": obj.data.type,
+                "energie": round(float(obj.data.energy), 3),
+                "couleur": [round(float(v), 3) for v in obj.data.color],
+            }
+        if obj.type == "CAMERA" and obj.data is not None:
+            details["camera"] = {"focale": round(float(obj.data.lens), 2), "capteur": obj.data.sensor_fit}
+        if obj.type == "MESH" and obj.data is not None:
+            details["maillage"] = {"sommets": len(obj.data.vertices), "faces": len(obj.data.polygons)}
+        result = {"succes": True, "objet": details}
+except Exception as exc:
+    result = {"succes": False, "erreur": str(exc)}
+${BLENDER_SCRIPT_FOOTER}
+`.trim();
+}
+
+export function buildBlenderSceneScript(
+  options: { requete?: string; limite?: number } = {},
+): string {
+  return `
+import bpy, json
+options = json.loads(${pythonData(options)})
+result = {}
+try:
+    query = str(options.get("requete") or "").lower()
+    limit = max(1, min(200, int(options.get("limite") or 60)))
+    scene = bpy.context.scene
+    objects = []
+    for obj in bpy.data.objects:
+        if query and query not in obj.name.lower():
+            continue
+        objects.append({
+            "nom": obj.name,
+            "type": obj.type,
+            "position": [round(float(v), 3) for v in obj.matrix_world.translation],
+            "dimensions": [round(float(v), 3) for v in obj.dimensions],
+            "collections": [coll.name for coll in obj.users_collection],
+        })
+        if len(objects) >= limit:
+            break
+    result = {
+        "succes": True,
+        "scene": scene.name,
+        "total": len(bpy.data.objects),
+        "affiches": len(objects),
+        "objets": objects,
+    }
+except Exception as exc:
+    result = {"succes": False, "erreur": str(exc)}
+${BLENDER_SCRIPT_FOOTER}
+`.trim();
+}
+
 export class DesktopStudioBridge {
   private state: DesktopBridgeState = INITIAL_STATE;
   private listeners = new Set<(state: DesktopBridgeState) => void>();
@@ -617,7 +1040,12 @@ export class DesktopStudioBridge {
   private inFlight = new Set<string>();
   private outcomes = new Map<string, CommandOutcome>();
   private mutationBusy = false;
+  private blenderMutationBusy = false;
   private review: ReviewEntry | null = null;
+  private blender: BlenderSnapshot | null = null;
+  private blenderFetchedAt = 0;
+  private blenderFailureAt = 0;
+  private studioFailureAt = 0;
 
   getState(): DesktopBridgeState {
     return this.state;
@@ -694,25 +1122,33 @@ export class DesktopStudioBridge {
       const status = await this.ensureConnection();
       if (!this.running || generation !== this.generation) return;
       if (!status.pairingCode) {
-        this.emit({ phase: "error", error: "Aucun code de jumelage actif. Ouvre Chat Luna > Roblox Studio pour en gÃ©nÃ©rer un." });
+        this.emit({
+          phase: "error",
+          error:
+            "Aucun code de jumelage actif. Ouvre Chat Luna > Roblox Studio pour en générer un.",
+        });
         this.scheduleNext(generation, 5_000);
         return;
       }
-      const studio = await this.ensureStudio();
+      const [studio, blender] = await Promise.all([this.ensureStudio(), this.ensureBlender()]);
       if (!this.running || generation !== this.generation) return;
-      if (!studio) {
+      if (!studio && !blender) {
         this.emit({
           phase: "connecting",
-          error: "Roblox Studio n'est pas joignable via MCP. Ouvre un lieu et active Studio as MCP server.",
+          error:
+            "Ni Roblox Studio ni Blender ne sont joignables via MCP. Ouvre un lieu avec Studio as MCP server ou active l'add-on Blender MCP.",
         });
         this.scheduleNext(generation, 3_000);
         return;
       }
-      await this.poll(status.pairingCode, studio, generation);
+      await this.poll(status.pairingCode, studio, blender, generation);
     } catch (error) {
       if (!this.running || generation !== this.generation) return;
       if (error instanceof UnauthorizedError) {
-        this.emit({ phase: "unauthorized", error: "Connecte-toi Ã  Luna pour relier Luna Desktop Ã  Studio." });
+        this.emit({
+          phase: "unauthorized",
+          error: "Connecte-toi à Luna pour relier Luna Desktop à Studio.",
+        });
         delay = 8_000;
       } else if (error instanceof ConflictError) {
         this.emit({ phase: "error", error: error.message });
@@ -741,7 +1177,7 @@ export class DesktopStudioBridge {
       };
     }
     const response = await apiFetch("/api/studio/connection");
-    if (response.status === 401) throw new UnauthorizedError("Session expirÃ©e.");
+    if (response.status === 401) throw new UnauthorizedError("Session expirée.");
     if (!response.ok) throw new Error(`Serveur Luna indisponible (HTTP ${response.status}).`);
     const status = (await response.json()) as ConnectionStatus;
     this.pairingCode = status.pairingCode;
@@ -755,32 +1191,90 @@ export class DesktopStudioBridge {
     if (!force && this.studio && now - this.studioFetchedAt < STUDIO_REFRESH_MS) {
       return this.studio;
     }
-    const result = await callStudioTool("list_roblox_studios", {}, 10_000);
-    if (result.isError) throw new Error(result.text || "Studio MCP a refusÃ© la liste des studios.");
-    const parsed = parseJsonFromTool<{ studios?: Array<Record<string, unknown>> }>(result.text);
-    const entries = Array.isArray(parsed.studios) ? parsed.studios : [];
-    const chosen = entries.find((entry) => entry.mode === "Edit") ?? entries[0];
-    if (!chosen || typeof chosen.id !== "string") {
+    try {
+      const result = await callStudioTool("list_roblox_studios", {}, 10_000);
+      if (result.isError)
+        throw new Error(result.text || "Studio MCP a refusé la liste des studios.");
+      const parsed = parseJsonFromTool<{ studios?: Array<Record<string, unknown>> }>(result.text);
+      const entries = Array.isArray(parsed.studios) ? parsed.studios : [];
+      const chosen = entries.find((entry) => entry.mode === "Edit") ?? entries[0];
+      if (!chosen || typeof chosen.id !== "string") {
+        this.studio = null;
+        this.studioFailureAt = Date.now();
+        if (this.state.studioConnected) this.emit({ studioConnected: false });
+        return null;
+      }
+      const rawName = typeof chosen.name === "string" ? chosen.name : "";
+      const placeName = rawName.replace(/\s*\(placeId:.*$/i, "").trim() || null;
+      const placeId = typeof chosen.placeId === "number" ? chosen.placeId : null;
+      const mode = typeof chosen.mode === "string" ? chosen.mode : null;
+      this.studio = { id: chosen.id, mode, placeName, placeId };
+      this.studioFetchedAt = Date.now();
+      this.studioFailureAt = 0;
+      this.emit({ studioId: chosen.id, studioMode: mode, studioConnected: true });
+      return this.studio;
+    } catch {
       this.studio = null;
+      this.studioFailureAt = Date.now();
+      if (this.state.studioConnected) this.emit({ studioConnected: false });
       return null;
     }
-    const rawName = typeof chosen.name === "string" ? chosen.name : "";
-    const placeName = rawName.replace(/\s*\(placeId:.*$/i, "").trim() || null;
-    const placeId = typeof chosen.placeId === "number" ? chosen.placeId : null;
-    const mode = typeof chosen.mode === "string" ? chosen.mode : null;
-    this.studio = { id: chosen.id, mode, placeName, placeId };
-    this.studioFetchedAt = Date.now();
-    this.emit({ studioId: chosen.id, studioMode: mode });
-    return this.studio;
   }
 
-  private async poll(pairingCode: string, studio: StudioTarget, generation: number) {
-    if (Date.now() - this.lastConsoleAt >= CONSOLE_INTERVAL_MS) {
+  private async ensureBlender(force = false): Promise<BlenderSnapshot | null> {
+    const now = Date.now();
+    if (!force && this.blender && now - this.blenderFetchedAt < BLENDER_REFRESH_MS) {
+      return this.blender;
+    }
+    if (
+      !force &&
+      !this.blender &&
+      this.blenderFailureAt > 0 &&
+      now - this.blenderFailureAt < BLENDER_FAILURE_REFRESH_MS
+    ) {
+      return null;
+    }
+    try {
+      const snapshot = await probeBlender();
+      if (!snapshot.connected)
+        throw new Error("Le serveur MCP Blender n'a pas répondu comme prévu.");
+      this.blender = snapshot;
+      this.blenderFetchedAt = Date.now();
+      this.blenderFailureAt = 0;
+      this.emit({
+        blenderConnected: true,
+        blenderServerName: snapshot.serverName,
+        blenderServerVersion: snapshot.serverVersion,
+        blenderToolCount: snapshot.tools.length,
+        blenderError: null,
+      });
+      return snapshot;
+    } catch (error) {
+      this.blender = null;
+      this.blenderFailureAt = Date.now();
+      this.emit({
+        blenderConnected: false,
+        blenderServerName: null,
+        blenderServerVersion: null,
+        blenderToolCount: 0,
+        blenderError: normalizeDesktopError(error),
+      });
+      return null;
+    }
+  }
+
+  private async poll(
+    pairingCode: string,
+    studio: StudioTarget | null,
+    blender: BlenderSnapshot | null,
+    generation: number,
+  ) {
+    if (studio && Date.now() - this.lastConsoleAt >= CONSOLE_INTERVAL_MS) {
       this.lastConsoleAt = Date.now();
       try {
         await this.captureConsoleLogs(studio.id);
       } catch {
-        // La console est facultative : le heartbeat ne doit pas Ã©chouer.
+        // La console est facultative : le heartbeat ne doit pas échouer.
       }
     }
     if (!this.running || generation !== this.generation) return;
@@ -788,9 +1282,9 @@ export class DesktopStudioBridge {
     const logs = this.pendingLogs.slice(-MAX_LOGS_PER_POLL);
     const body: Record<string, unknown> = {
       pairingCode,
-      placeName: studio.placeName,
-      placeId: studio.placeId ?? undefined,
-      studioVersion: DESKTOP_STUDIO_VERSION,
+      placeName: studio?.placeName ?? (blender ? `Blender (${blender.serverName})` : null),
+      placeId: studio?.placeId ?? undefined,
+      studioVersion: formatDesktopVersion(Boolean(studio), Boolean(blender)),
     };
     if (logs.length > 0) body.logs = logs;
 
@@ -802,12 +1296,14 @@ export class DesktopStudioBridge {
     if (response.status === 404) {
       this.pairingCode = null;
       this.connectionFetchedAt = 0;
-      this.emit({ phase: "connecting", error: "Code de jumelage obsolÃ¨te : actualisationâ€¦" });
+      this.emit({ phase: "connecting", error: "Code de jumelage obsolète : actualisation…" });
       return;
     }
     if (response.status === 409) {
       const data = (await response.json().catch(() => null)) as { error?: string } | null;
-      throw new ConflictError(data?.error ?? "Conflit de contrÃ´leur Studio : le plugin Lua pilote dÃ©jÃ  ce code.");
+      throw new ConflictError(
+        data?.error ?? "Conflit de contrôleur Studio : le plugin Lua pilote déjà ce code.",
+      );
     }
     if (!response.ok) throw new Error(`Polling Luna impossible (HTTP ${response.status}).`);
     const data = (await response.json()) as {
@@ -815,7 +1311,7 @@ export class DesktopStudioBridge {
       error?: string;
       commands?: CommandPayload[];
     };
-    if (!data.ok) throw new Error(data.error ?? "Le serveur Luna a refusÃ© le polling.");
+    if (!data.ok) throw new Error(data.error ?? "Le serveur Luna a refusé le polling.");
 
     if (logs.length > 0) {
       this.pendingLogs.splice(0, logs.length);
@@ -825,8 +1321,8 @@ export class DesktopStudioBridge {
       phase: "online",
       error: null,
       pairingCode,
-      placeName: studio.placeName,
-      placeId: studio.placeId,
+      placeName: studio?.placeName ?? null,
+      placeId: studio?.placeId ?? null,
       lastHeartbeatAt: Date.now(),
     };
     this.emit(onlinePatch);
@@ -864,7 +1360,7 @@ export class DesktopStudioBridge {
       const message = line.trim();
       if (!message) continue;
       const lower = message.toLowerCase();
-      const level = /error|erreur|failed|Ã©chec|exception/.test(lower)
+      const level = /error|erreur|failed|échec|exception/.test(lower)
         ? "Error"
         : /warn/.test(lower)
           ? "Warning"
@@ -916,12 +1412,12 @@ export class DesktopStudioBridge {
       }),
     });
     if (response.status === 404) {
-      // Commande ou connexion disparue cÃ´tÃ© serveur : rien Ã  rejouer.
+      // Commande ou connexion disparue côté serveur : rien à rejouer.
       this.outcomes.delete(commandId);
       return;
     }
     if (!response.ok) {
-      throw new Error(`Envoi du rÃ©sultat refusÃ© (HTTP ${response.status}).`);
+      throw new Error(`Envoi du résultat refusé (HTTP ${response.status}).`);
     }
   }
 
@@ -949,14 +1445,23 @@ export class DesktopStudioBridge {
       command.type === "multi_edit" ||
       command.type === "execute_luau" ||
       command.type === "create_objects";
+    const blenderMutating =
+      command.type === "blender_creer_objets" ||
+      command.type === "blender_outil" ||
+      command.type === "blender_executer_python";
     if (mutating && this.mutationBusy) {
       return this.toolFailure("Une modification Studio est deja en cours.");
     }
+    if (blenderMutating && this.blenderMutationBusy) {
+      return this.toolFailure("Une modification Blender est deja en cours.");
+    }
     if (mutating) this.mutationBusy = true;
+    if (blenderMutating) this.blenderMutationBusy = true;
     try {
       return await this.dispatch(command, payload);
     } finally {
       if (mutating) this.mutationBusy = false;
+      if (blenderMutating) this.blenderMutationBusy = false;
     }
   }
 
@@ -986,6 +1491,20 @@ export class DesktopStudioBridge {
         return this.runInternalLuau(buildCreateObjectsScript(payload), "creation d'objets");
       case "execute_luau":
         return this.runUserLuau(command.id, payload);
+      case "blender_statut":
+        return this.runBlenderStatus();
+      case "blender_scene":
+        return this.runBlenderScene(payload);
+      case "blender_inspecter":
+        return this.runBlenderInspect(payload);
+      case "blender_lister_outils":
+        return this.runBlenderTools();
+      case "blender_creer_objets":
+        return this.runBlenderCreateObjects(payload);
+      case "blender_outil":
+        return this.runBlenderGenericTool(payload);
+      case "blender_executer_python":
+        return this.runBlenderPython(command.id, payload);
       default:
         return this.toolFailure(`Commande inconnue : ${command.type}`);
     }
@@ -1035,7 +1554,7 @@ export class DesktopStudioBridge {
         };
       }
     } catch {
-      // Repli sur les mÃ©tadonnÃ©es du studio listÃ©.
+      // Repli sur les métadonnées du studio listé.
     }
     return {
       ok: true,
@@ -1069,7 +1588,10 @@ export class DesktopStudioBridge {
       const serviceClass = typeof root?.className === "string" ? root.className : service;
       lines.push(`${serviceName} [${serviceClass}]`);
 
-      const children = new Map<string, Array<{ name: string; className: string; fullPath: string }>>();
+      const children = new Map<
+        string,
+        Array<{ name: string; className: string; fullPath: string }>
+      >();
       for (const node of nodes) {
         if (!node || typeof node.fullPath !== "string" || typeof node.name !== "string") continue;
         if (node.fullPath === service) continue;
@@ -1138,7 +1660,7 @@ export class DesktopStudioBridge {
         if (typeof info.className === "string" && info.className) type = info.className;
       }
     } catch {
-      // Le type exact n'est pas indispensable Ã  la lecture du code.
+      // Le type exact n'est pas indispensable à la lecture du code.
     }
     return {
       ok: true,
@@ -1159,7 +1681,8 @@ export class DesktopStudioBridge {
       },
       20_000,
     );
-    if (result.isError) return this.toolFailure(result.text || "Lecture de la selection impossible.");
+    if (result.isError)
+      return this.toolFailure(result.text || "Lecture de la selection impossible.");
     const selection = parseJsonFromTool<Array<{ chemin: string; nom: string; type: string }>>(
       result.text,
     );
@@ -1206,7 +1729,7 @@ export class DesktopStudioBridge {
     if (!expiresAt || Date.now() / 1_000 >= expiresAt - 5) {
       return this.toolFailure("Commande expiree : rien execute.");
     }
-    const receipts = readReceipts();
+    const receipts = readReceipts(RECEIPT_KEY);
     if (receipts[commandId]) {
       return this.toolFailure(
         "Commande deja tentee : aucun nouvel effet execute. Verifie le lieu avant de relancer.",
@@ -1215,10 +1738,13 @@ export class DesktopStudioBridge {
     if (this.review) {
       return this.toolFailure("Une confirmation Studio est deja ouverte.");
     }
-    const deadline = Math.min(Date.now() + LUAU_REVIEW_MAX_MS, (expiresAt - 5) * 1_000);
+    const deadline = Math.min(Date.now() + REVIEW_MAX_MS, (expiresAt - 5) * 1_000);
     if (deadline <= Date.now()) return this.toolFailure("Commande expiree : rien execute.");
     const studio = await this.ensureStudio();
     if (!studio) return { ok: false, error: "Studio MCP indisponible." };
+    if (this.review) {
+      return this.toolFailure("Une confirmation est déjà ouverte dans Luna Desktop.");
+    }
 
     const approved = await this.openReview({
       commandId,
@@ -1227,6 +1753,7 @@ export class DesktopStudioBridge {
         typeof payload.description === "string" && payload.description.trim()
           ? payload.description.trim()
           : "Execution Luau",
+      language: "luau",
       expiresAt: expiresAt * 1_000,
       deadline,
     });
@@ -1237,7 +1764,9 @@ export class DesktopStudioBridge {
       return this.toolFailure("Commande expiree pendant la confirmation : rien execute.");
     }
     if (!recordLuauReceipt(commandId)) {
-      return this.toolFailure("Protection anti-repetition indisponible ou commande deja tentee : rien execute.");
+      return this.toolFailure(
+        "Protection anti-repetition indisponible ou commande deja tentee : rien execute.",
+      );
     }
     if (!this.running) {
       return this.toolFailure("Pont Luna Desktop arrete pendant la confirmation : rien execute.");
@@ -1284,15 +1813,336 @@ export class DesktopStudioBridge {
     }
   }
 
-  private openReview(request: LuauReviewRequest): Promise<boolean> {
+  private blenderUnavailable(): CommandOutcome {
+    return this.toolFailure(this.state.blenderError ?? BLENDER_INSTALL_HINT);
+  }
+
+  private async callBlenderOutcome(
+    tool: string,
+    args: Record<string, unknown>,
+    timeoutMs: number,
+  ): Promise<CommandOutcome> {
+    try {
+      const result = await callBlenderTool(tool, args, timeoutMs);
+      const interpreted = interpretBlenderExecution(result);
+      if (!interpreted.ok || result.isError) {
+        return this.toolFailure(
+          interpreted.error ?? result.text ?? "Blender a refuse l'operation.",
+        );
+      }
+      const data = interpreted.data;
+      if (data && typeof data === "object" && !Array.isArray(data)) {
+        return { ok: true, result: { ...data, succes: true, outil: tool } };
+      }
+      return {
+        ok: true,
+        result: {
+          succes: true,
+          outil: tool,
+          resultat: truncateText(interpreted.text ?? result.text ?? "", 12_000),
+        },
+      };
+    } catch (error) {
+      return { ok: false, error: normalizeDesktopError(error) };
+    }
+  }
+
+  private async runBlenderGenerated(code: string, timeoutMs: number): Promise<CommandOutcome> {
+    const snapshot = await this.ensureBlender();
+    if (!snapshot) return this.blenderUnavailable();
+    const tool = findBlenderTool(snapshot, ["execute_blender_code"]);
+    if (!tool)
+      return this.toolFailure("execute_blender_code est introuvable dans le serveur MCP Blender.");
+    try {
+      const result = await callBlenderTool(tool, { code }, timeoutMs);
+      const interpreted = interpretBlenderExecution(result);
+      if (!interpreted.ok || result.isError) {
+        return this.toolFailure(interpreted.error ?? result.text ?? "Erreur d'execution Blender.");
+      }
+      const data = interpreted.data;
+      if (data && typeof data === "object" && !Array.isArray(data)) {
+        return { ok: true, result: data };
+      }
+      return {
+        ok: true,
+        result: {
+          succes: true,
+          resultat: truncateText(interpreted.text ?? result.text ?? "", 12_000),
+        },
+      };
+    } catch (error) {
+      return { ok: false, error: normalizeDesktopError(error) };
+    }
+  }
+
+  private async runBlenderStatus(): Promise<CommandOutcome> {
+    const snapshot = await this.ensureBlender();
+    if (!snapshot) {
+      return {
+        ok: true,
+        result: {
+          succes: true,
+          pont: false,
+          connecte: false,
+          erreur: this.state.blenderError ?? BLENDER_INSTALL_HINT,
+        },
+      };
+    }
+    const base = {
+      succes: true,
+      pont: true,
+      serveur: snapshot.serverName,
+      versionServeur: snapshot.serverVersion,
+      outils: snapshot.tools.length,
+    };
+    const probeTool = findBlenderTool(snapshot, [
+      "get_addon_status",
+      "get_blendfile_summary_path_info",
+      "get_objects_summary",
+      "get_scene_info",
+    ]);
+    if (!probeTool) {
+      return {
+        ok: true,
+        result: { ...base, connecte: false, erreur: "Aucun outil de lecture Blender disponible." },
+      };
+    }
+    try {
+      const args = probeTool === "get_scene_info" ? { limit: 1 } : {};
+      const result = await callBlenderTool(probeTool, args, 15_000);
+      const interpreted = interpretBlenderExecution(result);
+      if (!interpreted.ok || result.isError) {
+        return {
+          ok: true,
+          result: {
+            ...base,
+            connecte: false,
+            test: probeTool,
+            erreur: interpreted.error ?? result.text ?? "Blender ne repond pas.",
+          },
+        };
+      }
+      return {
+        ok: true,
+        result: {
+          ...base,
+          connecte: true,
+          test: probeTool,
+          outilsNoms: snapshot.tools.map((tool) => tool.name),
+        },
+      };
+    } catch (error) {
+      return {
+        ok: true,
+        result: { ...base, connecte: false, test: probeTool, erreur: normalizeDesktopError(error) },
+      };
+    }
+  }
+
+  private async runBlenderScene(payload: Record<string, unknown>): Promise<CommandOutcome> {
+    const snapshot = await this.ensureBlender();
+    if (!snapshot) return this.blenderUnavailable();
+    const requete = typeof payload.requete === "string" ? payload.requete.trim() : "";
+    const limite =
+      typeof payload.limite === "number" && Number.isFinite(payload.limite)
+        ? Math.max(1, Math.min(200, Math.floor(payload.limite)))
+        : undefined;
+    const sceneTool = findBlenderTool(snapshot, ["get_scene_info"]);
+    if (sceneTool) {
+      const args: Record<string, unknown> = {};
+      if (requete) args.query = requete;
+      if (limite) args.limit = limite;
+      return this.callBlenderOutcome(sceneTool, args, 25_000);
+    }
+    if (!requete && !limite) {
+      const summaryTool = findBlenderTool(snapshot, ["get_objects_summary"]);
+      if (summaryTool) return this.callBlenderOutcome(summaryTool, {}, 25_000);
+    }
+    const executeTool = findBlenderTool(snapshot, ["execute_blender_code"]);
+    if (!executeTool)
+      return this.toolFailure("Aucun outil de lecture de scene Blender disponible.");
+    return this.runBlenderGenerated(
+      buildBlenderSceneScript({ requete: requete || undefined, limite }),
+      25_000,
+    );
+  }
+
+  private async runBlenderInspect(payload: Record<string, unknown>): Promise<CommandOutcome> {
+    const nom = typeof payload.nom === "string" ? payload.nom.trim() : "";
+    if (!nom) return this.toolFailure("Nom d'objet Blender manquant.");
+    const snapshot = await this.ensureBlender();
+    if (!snapshot) return this.blenderUnavailable();
+    const detailTool = findBlenderTool(snapshot, ["get_object_detail_summary"]);
+    if (detailTool) return this.callBlenderOutcome(detailTool, { name: nom }, 20_000);
+    const executeTool = findBlenderTool(snapshot, ["execute_blender_code"]);
+    if (!executeTool) return this.toolFailure("Outil d'inspection Blender indisponible.");
+    return this.runBlenderGenerated(buildBlenderInspectScript(nom), 20_000);
+  }
+
+  private async runBlenderTools(): Promise<CommandOutcome> {
+    const snapshot = await this.ensureBlender();
+    if (!snapshot) return this.blenderUnavailable();
+    return {
+      ok: true,
+      result: {
+        succes: true,
+        serveur: snapshot.serverName,
+        version: snapshot.serverVersion,
+        nombre: snapshot.tools.length,
+        outils: snapshot.tools.slice(0, 80).map((tool) => ({
+          nom: tool.name,
+          titre: tool.title ?? undefined,
+          description: truncateText(tool.description ?? "", 220),
+          lectureSeule: tool.readOnly,
+          destructif: tool.destructive,
+          parametres: tool.parameters,
+        })),
+      },
+    };
+  }
+
+  private async runBlenderCreateObjects(payload: Record<string, unknown>): Promise<CommandOutcome> {
+    const snapshot = await this.ensureBlender();
+    if (!snapshot) return this.blenderUnavailable();
+    const tool = findBlenderTool(snapshot, ["execute_blender_code"]);
+    if (!tool)
+      return this.toolFailure("execute_blender_code est introuvable dans le serveur MCP Blender.");
+    return this.runBlenderGenerated(buildBlenderObjectsScript(payload), 35_000);
+  }
+
+  private async runBlenderGenericTool(payload: Record<string, unknown>): Promise<CommandOutcome> {
+    const outil = typeof payload.outil === "string" ? payload.outil.trim() : "";
+    if (!outil) return this.toolFailure("Nom d'outil Blender manquant.");
+    if (isForbiddenBlenderMcpTool(outil)) {
+      return this.toolFailure(
+        "execute_blender_code est interdit via blender_outil : utilise blender_executer_python (confirmation locale du code exact).",
+      );
+    }
+    const snapshot = await this.ensureBlender();
+    if (!snapshot) return this.blenderUnavailable();
+    if (!snapshot.tools.some((tool) => tool.name === outil)) {
+      return this.toolFailure(`Outil MCP Blender inconnu : ${outil}.`);
+    }
+    const rawArgs = payload.arguments;
+    const args =
+      rawArgs && typeof rawArgs === "object" && !Array.isArray(rawArgs)
+        ? (rawArgs as Record<string, unknown>)
+        : {};
+    return this.callBlenderOutcome(outil, args, 45_000);
+  }
+
+  private async runBlenderPython(
+    commandId: string,
+    payload: Record<string, unknown>,
+  ): Promise<CommandOutcome> {
+    const code = typeof payload.code === "string" ? payload.code : "";
+    if (!code.trim() || code.length > 20_000) return this.toolFailure("Code Python invalide.");
+    const expiresAt =
+      typeof payload.expiresAt === "number" && Number.isFinite(payload.expiresAt)
+        ? payload.expiresAt
+        : 0;
+    if (!expiresAt || Date.now() / 1_000 >= expiresAt - 5) {
+      return this.toolFailure("Commande expiree : rien execute.");
+    }
+    const receipts = readReceipts(BLENDER_RECEIPT_KEY);
+    if (receipts[commandId]) {
+      return this.toolFailure(
+        "Commande deja tentee : aucun nouvel effet execute. Verifie la scene Blender avant de relancer.",
+      );
+    }
+    if (this.review) {
+      return this.toolFailure("Une confirmation locale est deja ouverte.");
+    }
+    const deadline = Math.min(Date.now() + REVIEW_MAX_MS, (expiresAt - 5) * 1_000);
+    if (deadline <= Date.now()) return this.toolFailure("Commande expiree : rien execute.");
+    const snapshot = await this.ensureBlender();
+    if (!snapshot) return this.blenderUnavailable();
+    const executeTool = findBlenderTool(snapshot, ["execute_blender_code"]);
+    if (!executeTool)
+      return this.toolFailure("execute_blender_code est introuvable dans le serveur MCP Blender.");
+    if (this.review) {
+      return this.toolFailure("Une confirmation est déjà ouverte dans Luna Desktop.");
+    }
+
+    const approved = await this.openReview({
+      commandId,
+      code,
+      description:
+        typeof payload.description === "string" && payload.description.trim()
+          ? payload.description.trim()
+          : "Execution Python dans Blender",
+      language: "python",
+      expiresAt: expiresAt * 1_000,
+      deadline,
+    });
+    if (!approved) {
+      return this.toolFailure("Execution refusee ou confirmation expiree ; rien execute.");
+    }
+    if (Date.now() / 1_000 >= expiresAt - 2) {
+      return this.toolFailure("Commande expiree pendant la confirmation : rien execute.");
+    }
+    if (!recordBlenderReceipt(commandId)) {
+      return this.toolFailure(
+        "Protection anti-repetition indisponible ou commande deja tentee : rien execute.",
+      );
+    }
+    if (!this.running) {
+      return this.toolFailure("Pont Luna Desktop arrete pendant la confirmation : rien execute.");
+    }
+    try {
+      const result = await callBlenderTool(executeTool, { code }, 45_000);
+      const interpreted = interpretBlenderExecution(result);
+      if (!interpreted.ok || result.isError) {
+        return {
+          ok: true,
+          result: {
+            succes: false,
+            erreur: interpreted.error ?? result.text ?? "Erreur d'execution Python dans Blender.",
+            changementsPartielsPossibles: true,
+          },
+        };
+      }
+      const data =
+        interpreted.data && typeof interpreted.data === "object" && !Array.isArray(interpreted.data)
+          ? interpreted.data
+          : null;
+      return {
+        ok: true,
+        result: {
+          succes: true,
+          resultat: truncateText(interpreted.text ?? "", 8000),
+          ...(data ? { donnees: data } : {}),
+          message: "Python execute dans Blender ; verifie la scene avant de continuer.",
+        },
+      };
+    } catch (error) {
+      return {
+        ok: true,
+        result: {
+          succes: false,
+          erreur: normalizeDesktopError(error),
+          changementsPartielsPossibles: true,
+        },
+      };
+    }
+  }
+
+  private openReview(request: CommandReviewRequest): Promise<boolean> {
     return new Promise((resolve) => {
-      const timer = setTimeout(() => {
-        if (this.review?.commandId === request.commandId) {
-          this.review = null;
-          this.emit({ review: null });
-          resolve(false);
-        }
-      }, Math.max(0, request.deadline - Date.now()));
+      if (this.review) {
+        resolve(false);
+        return;
+      }
+      const timer = setTimeout(
+        () => {
+          if (this.review?.commandId === request.commandId) {
+            this.review = null;
+            this.emit({ review: null });
+            resolve(false);
+          }
+        },
+        Math.max(0, request.deadline - Date.now()),
+      );
       this.review = { ...request, resolve, timer };
       this.emit({ review: { ...request } });
     });

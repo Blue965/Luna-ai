@@ -37,4 +37,11 @@ describe("Luna creation skills", () => {
     for (const id of ["ui-design", "animation", "vfx", "audio-mesh-models", "systems", "verification"]) expect(ids).toContain(id);
     expect(ids.length).toBeLessThanOrEqual(9);
   });
+  it("loads the Blender MCP method for 3D scene requests", () => {
+    expect(skillsForAssistant("mission").some((skill) => skill.id === "blender-3d")).toBe(true);
+    expect(skillsForAssistant("atelier").some((skill) => skill.id === "blender-3d")).toBe(true);
+    const ids = selectCreationSkills("mission", "Crée un décor 3D dans Blender avec bpy").map((skill) => skill.id);
+    expect(ids).toContain("blender-3d");
+    expect(ids).toContain("verification");
+  });
 });

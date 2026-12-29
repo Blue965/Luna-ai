@@ -24,10 +24,10 @@ export interface StudioSnapshot {
   tools: DesktopToolInfo[];
 }
 
-type DesktopInvoke = <T>(
-  command: string,
-  args?: Record<string, unknown>,
-) => Promise<T>;
+/** Le serveur MCP Blender renvoie exactement la même forme de sonde. */
+export type BlenderSnapshot = StudioSnapshot;
+
+type DesktopInvoke = <T>(command: string, args?: Record<string, unknown>) => Promise<T>;
 
 interface TauriWindow {
   __TAURI__?: { core?: { invoke?: DesktopInvoke } };
@@ -42,8 +42,7 @@ function getTauriWindow(): TauriWindow | null {
 export function getDesktopInvoke(): DesktopInvoke | null {
   const tauri = getTauriWindow();
   if (!tauri) return null;
-  const invoke =
-    tauri.__TAURI__?.core?.invoke ?? tauri.__TAURI_INTERNALS__?.invoke;
+  const invoke = tauri.__TAURI__?.core?.invoke ?? tauri.__TAURI_INTERNALS__?.invoke;
   return typeof invoke === "function" ? invoke : null;
 }
 
@@ -78,6 +77,32 @@ export async function callStudioTool(
     throw new Error("L'API Luna Desktop est indisponible dans ce navigateur.");
   }
   return invoke<DesktopStudioToolResult>("studio_call_tool", {
+    name,
+    arguments: args,
+    timeoutMs: timeoutMs ?? null,
+  });
+}
+
+/** Interroge le serveur MCP local de Blender (lecture seule, aucun outil exécuté). */
+export async function probeBlender(): Promise<BlenderSnapshot> {
+  const invoke = getDesktopInvoke();
+  if (!invoke) {
+    throw new Error("L'API Luna Desktop est indisponible dans ce navigateur.");
+  }
+  return invoke<BlenderSnapshot>("blender_probe");
+}
+
+/** Exécute un outil MCP local de Blender via le pont desktop. */
+export async function callBlenderTool(
+  name: string,
+  args: Record<string, unknown> = {},
+  timeoutMs?: number,
+): Promise<DesktopStudioToolResult> {
+  const invoke = getDesktopInvoke();
+  if (!invoke) {
+    throw new Error("L'API Luna Desktop est indisponible dans ce navigateur.");
+  }
+  return invoke<DesktopStudioToolResult>("blender_call_tool", {
     name,
     arguments: args,
     timeoutMs: timeoutMs ?? null,

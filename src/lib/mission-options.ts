@@ -12,8 +12,14 @@ export function needsPlanProposal(message: string, acceptedPlan: boolean): boole
   // Une demande d'analyse/lecture seule (audit, diagnostic, recherche) ne doit
   // pas être bloquée par un plan : Luna inspecte d'abord, puis propose un plan
   // seulement si une correction ou création est demandée.
-  const readOnly = /\b(audit\w*|analys\w*|diagnostic\w*|inspect\w*|explor\w*|montre\w*|affiche\w*|explique\w*|pourquoi|verifi\w*|cherch\w*|trouv\w*|resume\w*|bilan|lister|liste)\b/i.test(normalized);
-  const mutating = /\b(plan|cre\w*|ajout\w*|implement\w*|ecri\w*|corrig\w*|modifi\w*|construi\w*|supprim\w*|remplac\w*|installe\w*|systeme|fonctionnalite|rbxlx?)\b/i.test(normalized);
+  const readOnly =
+    /\b(audit\w*|analys\w*|diagnostic\w*|inspect\w*|explor\w*|montre\w*|affiche\w*|explique\w*|pourquoi|verifi\w*|cherch\w*|trouv\w*|resume\w*|bilan|lister|liste)\b/i.test(
+      normalized,
+    );
+  const mutating =
+    /\b(plan|cre\w*|ajout\w*|implement\w*|ecri\w*|corrig\w*|modifi\w*|construi\w*|supprim\w*|remplac\w*|installe\w*|genere\w*|generer|modelise\w*|dessine\w*|fais|systeme|fonctionnalite|rbxlx?)\b/i.test(
+      normalized,
+    );
   if (readOnly && !mutating) return false;
   return mutating || /\bscript\w*\b/i.test(normalized);
 }

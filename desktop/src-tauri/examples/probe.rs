@@ -1,14 +1,27 @@
-/// Sonde du pont MCP Roblox Studio, utilisable sans interface graphique.
+/// Sonde des ponts MCP locaux (Roblox Studio et Blender), utilisable sans
+/// interface graphique.
 ///
 /// Depuis `desktop/src-tauri` :
-///     cargo run --example probe
+///     cargo run --example probe            # Roblox Studio
+///     cargo run --example probe -- blender # Blender
 #[tokio::main]
 async fn main() {
-    match luna_desktop_lib::mcp::probe_studio().await {
+    let target = std::env::args().nth(1).unwrap_or_else(|| "studio".to_string());
+    let result = if target.eq_ignore_ascii_case("blender") {
+        luna_desktop_lib::mcp::probe_blender().await
+    } else {
+        luna_desktop_lib::mcp::probe_studio().await
+    };
+    let label = if target.eq_ignore_ascii_case("blender") {
+        "Blender"
+    } else {
+        "Roblox Studio"
+    };
+    match result {
         Ok(snapshot) => {
             let version = snapshot.server_version.as_deref().unwrap_or("?");
             println!(
-                "Studio MCP connecté : {} {} (protocole {})",
+                "{label} MCP connecté : {} {} (protocole {})",
                 snapshot.server_name, version, snapshot.protocol_version
             );
             println!("Lanceur : {}", snapshot.launcher_path);
@@ -29,7 +42,7 @@ async fn main() {
             }
         }
         Err(error) => {
-            eprintln!("Échec du pont MCP Roblox Studio : {error}");
+            eprintln!("Échec du pont MCP {label} : {error}");
             std::process::exit(1);
         }
     }

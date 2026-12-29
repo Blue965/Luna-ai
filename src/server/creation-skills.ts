@@ -20,6 +20,14 @@ Un build peut être créé dans l'éditeur via studio_execute_luau après plan a
 Exemple : une place centrale avec trois rues utilise un centre CFrame, des modules réutilisés par PivotTo, un dossier LunaBuild et une entrée repérable ; vérifier le parcours du joueur plutôt que multiplier les détails.`,
   },
   {
+    id: "blender-3d",
+    name: "Blender 3D via MCP",
+    assistants: ["atelier", "mission"],
+    instructions: `Quand l'utilisateur veut créer ou modifier une scène dans Blender, utilise le pont Luna Desktop s'il est connecté : commence par blender_statut puis blender_scene (et blender_inspecter sur les objets utiles) pour connaître les vrais noms, unités et collections avant d'agir. Sans pont connecté, dis-le clairement et explique en 2-3 lignes : installer uv, lancer \`uvx blender-mcp\` (ou définir LUNA_BLENDER_MCP_COMMAND), ouvrir Blender et activer l'add-on MCP Blender sur le port 9876 ; ne prétends jamais avoir modifié la scène.
+Blender est en Z-up ; le schéma blender_creer_objets attend des positions en unités Blender, des dimensions en mètres et des rotations en degrés. Regroupe les créations dans une collection explicite (LunaBuild par défaut), nomme les objets clairement, utilise Principled BSDF via couleur/metallic/roughness/emission et ne remplace ni ne supprime les objets existants sans nécessité. Pour des primitives et des volumes simples, préfère blender_creer_objets (1 à 80 objets, validé côté serveur) ; pour une opération plus fine, utilise blender_outil après avoir vérifié l'outil avec blender_lister_outils, ou blender_executer_python pour un script Python ciblé.
+Toute mutation Blender exige un plan accepté. blender_executer_python exige en plus la confirmation locale du code exact dans Luna Desktop : code ponctuel, lisible, sans accès réseau, secrets, suppression globale, boucle infinie ni téléchargement d'asset non autorisé. blender_outil ne doit jamais contourner cette étape avec execute_blender_code. Après création, vérifie avec blender_scene ou blender_inspecter et distingue ce qui est confirmé par Blender de ce qui reste à regarder visuellement.`,
+  },
+  {
     id: "ui-design",
     name: "Interfaces et direction artistique",
     assistants: ["atelier", "clinique", "mission"],
@@ -147,39 +155,64 @@ export function skillsForAssistant(assistant: CreationAssistant): readonly Creat
 
 const SKILL_MATCHERS: Record<string, RegExp> = {
   "world-building": /\b(build|map|d[ée]cor|environnement|maison|ville|obstacle|obby|terrain)\b/i,
+  "blender-3d":
+    /\b(blender|bpy|blender-mcp|sc[èe]ne 3d|mod[ée]lisation 3d|maillage|mesh blender|collection blender|rendu 3d|render 3d)\b/i,
   "ui-design": /\b(ui|gui|interface|boutique|menu|hud|bouton|screengui|responsive|mobile)\b/i,
   animation: /\b(animation|animer|tween|cam[ée]ra|cin[ée]matique|rig|r6|r15)\b/i,
   vfx: /\b(vfx|effet|particule|particle|beam|trail|explosion|magie|impact visuel)\b/i,
-  systems: /\b(script|syst[èe]me|module|remote|datastore|sauvegarde|multijoueur|serveur|client|boutique)\b/i,
-  "game-design": /\b([ée]conomie|gameplay|progression|niveau|xp|raret[ée]|prix|r[ée]compense|prestige|[ée]quilibr)\b/i,
+  systems:
+    /\b(script|syst[èe]me|module|remote|datastore|sauvegarde|multijoueur|serveur|client|boutique)\b/i,
+  "game-design":
+    /\b([ée]conomie|gameplay|progression|niveau|xp|raret[ée]|prix|r[ée]compense|prestige|[ée]quilibr)\b/i,
   performance: /\b(performance|lag|optimis|fps|streaming|network|r[ée]seau|m[ée]moire|mobile)\b/i,
-  "procedural-generation": /\b(proc[ée]dur|g[ée]n[ée]r|terrain|graine|seed|chunk|donjon|dungeon)\b/i,
+  "procedural-generation":
+    /\b(proc[ée]dur|g[ée]n[ée]r|terrain|graine|seed|chunk|donjon|dungeon)\b/i,
   "npc-ai": /\b(npc|pnj|ennemi|pathfinding|pathfind|patrouille|poursuite|aggro|zombie)\b/i,
-  "combat-abilities": /\b(combat|attaque|arme|d[ée]g[âa]t|hitbox|comp[ée]tence|ability|projectile|cooldown|pvp)\b/i,
-  "audio-mesh-models": /\b(sfx|son|sonore|audio|musique|mesh|mod[èe]le|model|3d|particule sonore)\b/i,
-  "retention-monetization": /\b(r[ée]tention|mon[ée]tis|battle ?pass|game ?pass|dev ?product|abonnement|boutique premium|qu[êe]te quotidienne|daily reward|r[ée]compense quotidienne)\b/i,
-  "accessibility-localization": /\b(accessib|localis|traduction|multilingue|langue|manette|contraste|handicap|gamepad)\b/i,
+  "combat-abilities":
+    /\b(combat|attaque|arme|d[ée]g[âa]t|hitbox|comp[ée]tence|ability|projectile|cooldown|pvp)\b/i,
+  "audio-mesh-models":
+    /\b(sfx|son|sonore|audio|musique|mesh|mod[èe]le|model|3d|particule sonore)\b/i,
+  "retention-monetization":
+    /\b(r[ée]tention|mon[ée]tis|battle ?pass|game ?pass|dev ?product|abonnement|boutique premium|qu[êe]te quotidienne|daily reward|r[ée]compense quotidienne)\b/i,
+  "accessibility-localization":
+    /\b(accessib|localis|traduction|multilingue|langue|manette|contraste|handicap|gamepad)\b/i,
   verification: /$^/,
 };
 
 /** Ne charge que les méthodes utiles : moins de contexte, donc des appels plus rapides. */
-export function selectCreationSkills(assistant: CreationAssistant, request: string): readonly CreationSkill[] {
+export function selectCreationSkills(
+  assistant: CreationAssistant,
+  request: string,
+): readonly CreationSkill[] {
   const available = skillsForAssistant(assistant);
   const normalized = request.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-  const completeGame = assistant === "mission" && /(?:jeu|game).*(?:complet|rbxl)|(?:complet|rbxl).*(?:jeu|game)/i.test(normalized);
+  const completeGame =
+    assistant === "mission" &&
+    /(?:jeu|game).*(?:complet|rbxl)|(?:complet|rbxl).*(?:jeu|game)/i.test(normalized);
   const selected = available.filter((skill) => SKILL_MATCHERS[skill.id]?.test(request));
   if (completeGame) {
-    for (const id of ["world-building", "ui-design", "animation", "vfx", "systems", "audio-mesh-models"]) {
+    for (const id of [
+      "world-building",
+      "ui-design",
+      "animation",
+      "vfx",
+      "systems",
+      "audio-mesh-models",
+    ]) {
       const skill = available.find((item) => item.id === id);
       if (skill && !selected.includes(skill)) selected.push(skill);
     }
   }
   if (selected.length === 0) {
-    const general = available.find((skill) => skill.id === (assistant === "gameplay" ? "game-design" : "systems"));
+    const general = available.find(
+      (skill) => skill.id === (assistant === "gameplay" ? "game-design" : "systems"),
+    );
     if (general) selected.push(general);
   }
   const verification = available.find((skill) => skill.id === "verification");
-  const withoutVerification = selected.filter((skill) => skill.id !== "verification").slice(0, completeGame ? 8 : 3);
+  const withoutVerification = selected
+    .filter((skill) => skill.id !== "verification")
+    .slice(0, completeGame ? 8 : 3);
   return verification ? [...withoutVerification, verification] : withoutVerification;
 }
 

@@ -1,12 +1,10 @@
-//! Client MCP local pour le serveur intégré de Roblox Studio.
+//! Clients MCP locaux pour Roblox Studio et Blender.
 //!
-//! Roblox Studio expose un serveur MCP en transport `stdio` : le client lance
-//! `StudioMCP.exe` (Windows) ou `StudioMCP` (macOS), puis échange des messages
-//! JSON-RPC 2.0 délimités par des retours à la ligne sur `stdin`/`stdout`.
-//!
-//! Cette première étape du POC est volontairement en lecture seule : on fait
-//! uniquement `initialize`, `notifications/initialized` et `tools/list`.
-//! Aucun `tools/call` n'est envoyé au lieu ouvert dans Studio.
+//! Les deux serveurs sont lancés en transport `stdio` : le client échange des
+//! messages JSON-RPC 2.0 délimités par des retours à la ligne sur
+//! `stdin`/`stdout`. Chaque serveur garde sa propre session persistante :
+//! `StudioMCP.exe` d'un côté, `blender-mcp` (ou une commande configurée) de
+//! l'autre. Aucun outil n'est exécuté par la sonde `probe_*`.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -24,6 +22,7 @@ use tokio::time::Instant;
 const CLIENT_NAME: &str = "luna-desktop";
 const PROTOCOL_VERSION: &str = "2025-06-18";
 const INITIALIZE_TIMEOUT: Duration = Duration::from_secs(25);
+const BLENDER_INITIALIZE_TIMEOUT: Duration = Duration::from_secs(60);
 const TOOLS_TIMEOUT: Duration = Duration::from_secs(20);
 const MAX_TOOL_PAGES: usize = 25;
 const MAX_STDERR_LINES: usize = 12;
@@ -59,12 +58,112 @@ pub struct StudioSnapshot {
     pub tools: Vec<ToolInfo>,
 }
 
+/// Alias sémantique : le même format de sonde sert à Blender.
+pub type BlenderSnapshot = StudioSnapshot;
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StudioToolResult {
     pub text: String,
     pub is_error: bool,
     pub structured: Option<Value>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum McpKind {
+    Studio,
+    Blender,
+}
+
+impl McpKind {
+    fn display_name(self) -> &'static str {
+        match self {
+            McpKind::Studio => "Roblox Studio",
+            McpKind::Blender => "Blender",
+        }
+    }
+
+    fn short_name(self) -> &'static str {
+        match self {
+            McpKind::Studio => "Studio",
+            McpKind::Blender => "Blender",
+        }
+    }
+
+    fn initialize_timeout(self) -> Duration {
+        match self {
+            McpKind::Studio => INITIALIZE_TIMEOUT,
+            McpKind::Blender => BLENDER_INITIALIZE_TIMEOUT,
+        }
+    }
+
+    fn exited_error(self) -> &'static str {
+        match self {
+            McpKind::Studio => {
+                "Le pont MCP de Studio s'est arrêté avant de répondre. Ouvre un lieu dans Roblox Studio et vérifie que le serveur MCP est activé (Assistant → … → Manage MCP Servers → Enable Studio as MCP server)."
+            }
+            McpKind::Blender => {
+                "Le serveur MCP Blender s'est arrêté avant de répondre. Vérifie que `blender-mcp` est installé (ou définis LUNA_BLENDER_MCP_COMMAND), que Blender est ouvert et que l'add-on MCP Blender est activé sur le port 9876."
+            }
+        }
+    }
+
+    fn timeout_message(self) -> String {
+        match self {
+            McpKind::Studio => {
+                "Roblox Studio n'a pas répondu dans le délai imparti. Vérifie qu'un lieu est ouvert et que le serveur MCP est activé dans Studio (Assistant → … → Manage MCP Servers → Enable Studio as MCP server)."
+                    .to_string()
+            }
+            McpKind::Blender => {
+                "Blender MCP n'a pas répondu dans le délai imparti. Vérifie que Blender est ouvert, que l'add-on MCP Blender est activé sur le port 9876 et que le serveur `blender-mcp` fonctionne."
+                    .to_string()
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+struct McpLaunch {
+    program: String,
+    args: Vec<String>,
+    display: String,
+}
+
+impl McpLaunch {
+    fn from_path(path: PathBuf) -> Self {
+        let display = path.to_string_lossy().into_owned();
+        Self {
+            program: display.clone(),
+            args: Vec::new(),
+            display,
+        }
+    }
+
+    fn from_parts(program: String, args: Vec<String>) -> Self {
+        let display = if args.is_empty() {
+            program.clone()
+        } else {
+            format!(
+                "{} {}",
+                program,
+                args.iter()
+                    .map(|arg| {
+                        if arg.chars().any(char::is_whitespace) {
+                            format!("\"{arg}\"")
+                        } else {
+                            arg.clone()
+                        }
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            )
+        };
+        Self {
+            program,
+            args,
+            display,
+        }
+    }
 }
 
 struct PersistentSession {
@@ -74,10 +173,14 @@ struct PersistentSession {
     tools: Vec<ToolInfo>,
 }
 
-static SESSION: OnceLock<AsyncMutex<Option<PersistentSession>>> = OnceLock::new();
+static STUDIO_SESSION: OnceLock<AsyncMutex<Option<PersistentSession>>> = OnceLock::new();
+static BLENDER_SESSION: OnceLock<AsyncMutex<Option<PersistentSession>>> = OnceLock::new();
 
-fn session_lock() -> &'static AsyncMutex<Option<PersistentSession>> {
-    SESSION.get_or_init(|| AsyncMutex::new(None))
+fn session_lock(kind: McpKind) -> &'static AsyncMutex<Option<PersistentSession>> {
+    match kind {
+        McpKind::Studio => STUDIO_SESSION.get_or_init(|| AsyncMutex::new(None)),
+        McpKind::Blender => BLENDER_SESSION.get_or_init(|| AsyncMutex::new(None)),
+    }
 }
 
 struct ServerInfo {
@@ -87,6 +190,7 @@ struct ServerInfo {
 }
 
 struct StudioMcpClient {
+    kind: McpKind,
     child: Child,
     stdin: ChildStdin,
     stdout: BufReader<ChildStdout>,
@@ -95,9 +199,10 @@ struct StudioMcpClient {
 }
 
 impl StudioMcpClient {
-    async fn spawn(launcher: &Path) -> Result<Self, String> {
-        let mut command = Command::new(launcher);
+    async fn spawn(kind: McpKind, launch: &McpLaunch) -> Result<Self, String> {
+        let mut command = Command::new(&launch.program);
         command
+            .args(&launch.args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -110,8 +215,9 @@ impl StudioMcpClient {
 
         let mut child = command.spawn().map_err(|error| {
             format!(
-                "Impossible de lancer le pont MCP de Studio ({}): {error}",
-                launcher.display()
+                "Impossible de lancer le pont MCP de {} ({}): {error}",
+                kind.display_name(),
+                launch.display
             )
         })?;
 
@@ -153,6 +259,7 @@ impl StudioMcpClient {
         }
 
         Ok(Self {
+            kind,
             child,
             stdin,
             stdout: BufReader::new(stdout),
@@ -190,9 +297,7 @@ impl StudioMcpClient {
             .flatten()
             .map(|status| status.to_string());
         let stderr = self.stderr_summary();
-        let mut message = String::from(
-            "Le pont MCP de Studio s'est arrêté avant de répondre. Ouvre un lieu dans Roblox Studio et vérifie que le serveur MCP est activé (Assistant → … → Manage MCP Servers → Enable Studio as MCP server).",
-        );
+        let mut message = self.kind.exited_error().to_string();
         if let Some(status) = status {
             message.push_str(&format!(" (processus: {status})"));
         }
@@ -207,10 +312,16 @@ impl StudioMcpClient {
             .map_err(|error| format!("Sérialisation MCP impossible: {error}"))?;
         line.push(b'\n');
         if let Err(error) = self.stdin.write_all(&line).await {
-            return Err(self.io_failure("Écriture vers Studio MCP impossible", error));
+            return Err(self.io_failure(
+                &format!("Écriture vers {} MCP impossible", self.kind.short_name()),
+                error,
+            ));
         }
         if let Err(error) = self.stdin.flush().await {
-            return Err(self.io_failure("Envoi vers Studio MCP impossible", error));
+            return Err(self.io_failure(
+                &format!("Envoi vers {} MCP impossible", self.kind.short_name()),
+                error,
+            ));
         }
         Ok(())
     }
@@ -244,7 +355,7 @@ impl StudioMcpClient {
         loop {
             let remaining = deadline.saturating_duration_since(Instant::now());
             if remaining.is_zero() {
-                return Err(timeout_message());
+                return Err(self.kind.timeout_message());
             }
 
             let mut line = String::new();
@@ -255,7 +366,7 @@ impl StudioMcpClient {
                 Ok(Err(error)) => {
                     return Err(self.io_failure("Lecture de la réponse MCP impossible", error));
                 }
-                Err(_) => return Err(timeout_message()),
+                Err(_) => return Err(self.kind.timeout_message()),
             };
 
             if bytes == 0 {
@@ -271,7 +382,8 @@ impl StudioMcpClient {
                 Ok(value) => value,
                 Err(error) => {
                     return Err(format!(
-                        "Réponse MCP non JSON reçue de Studio: {error} (début: « {} »)",
+                        "Réponse MCP non JSON reçue de {}: {error} (début: « {} »)",
+                        self.kind.short_name(),
                         truncate(trimmed, 180)
                     ));
                 }
@@ -280,13 +392,17 @@ impl StudioMcpClient {
             let id = value.get("id").cloned().filter(|id| !id.is_null());
             if id.as_ref() == Some(&Value::from(expected_id)) {
                 if let Some(error) = value.get("error") {
-                    return Err(format!("Erreur MCP de Studio: {}", jsonrpc_error(error)));
+                    return Err(format!(
+                        "Erreur MCP de {}: {}",
+                        self.kind.short_name(),
+                        jsonrpc_error(error)
+                    ));
                 }
                 return Ok(value.get("result").cloned().unwrap_or(Value::Null));
             }
 
             // Requête initiée par le serveur (ex. sampling, roots) : on refuse
-            // proprement pour ne jamais bloquer le pont pendant ce POC.
+            // proprement pour ne jamais bloquer le pont.
             if let Some(method) = value.get("method").and_then(Value::as_str) {
                 if let Some(request_id) = id {
                     let response = json!({
@@ -318,7 +434,7 @@ impl StudioMcpClient {
                         "version": env!("CARGO_PKG_VERSION"),
                     },
                 })),
-                INITIALIZE_TIMEOUT,
+                self.kind.initialize_timeout(),
             )
             .await?;
 
@@ -328,10 +444,14 @@ impl StudioMcpClient {
             .unwrap_or(PROTOCOL_VERSION)
             .to_string();
         let server_info = result.get("serverInfo").cloned().unwrap_or(Value::Null);
+        let default_name = match self.kind {
+            McpKind::Studio => "Roblox Studio MCP",
+            McpKind::Blender => "Blender MCP",
+        };
         let name = server_info
             .get("name")
             .and_then(Value::as_str)
-            .unwrap_or("Roblox Studio MCP")
+            .unwrap_or(default_name)
             .to_string();
         let version = server_info
             .get("version")
@@ -450,10 +570,9 @@ fn parse_tool_result(result: &Value) -> StudioToolResult {
     }
 }
 
-async fn spawn_session() -> Result<PersistentSession, String> {
-    let launcher = resolve_studio_mcp()?;
-    let launcher_path = launcher.to_string_lossy().into_owned();
-    let mut client = StudioMcpClient::spawn(&launcher).await?;
+async fn spawn_session(kind: McpKind, launcher: McpLaunch) -> Result<PersistentSession, String> {
+    let launcher_path = launcher.display.clone();
+    let mut client = StudioMcpClient::spawn(kind, &launcher).await?;
     let server = match client.initialize().await {
         Ok(server) => server,
         Err(error) => {
@@ -493,10 +612,8 @@ async fn close_session(session: PersistentSession) {
     client.shutdown().await;
 }
 
-/// Lance une session MCP, vérifie la liste des outils, puis la garde pour les
-/// appels suivants. Aucun outil n'est exécuté par cette sonde.
-pub async fn probe_studio() -> Result<StudioSnapshot, String> {
-    let mutex = session_lock();
+async fn probe_kind(kind: McpKind) -> Result<StudioSnapshot, String> {
+    let mutex = session_lock(kind);
     let mut guard = mutex.lock().await;
 
     if let Some(session) = guard.as_mut() {
@@ -510,31 +627,37 @@ pub async fn probe_studio() -> Result<StudioSnapshot, String> {
         }
     }
     if guard.is_none() {
-        *guard = Some(spawn_session().await?);
+        let launcher = match kind {
+            McpKind::Studio => resolve_studio_mcp()?,
+            McpKind::Blender => resolve_blender_mcp()?,
+        };
+        *guard = Some(spawn_session(kind, launcher).await?);
     }
     let session = guard
         .as_ref()
-        .ok_or_else(|| "Pont MCP Studio indisponible.".to_string())?;
+        .ok_or_else(|| format!("Pont MCP {} indisponible.", kind.display_name()))?;
     Ok(snapshot_of(session))
 }
 
-/// Exécute un outil MCP nommé sur la session persistante déjà initialisée.
-/// En cas d'échec du transport, la session est refermée et l'erreur remonte
-/// sans rejouer automatiquement l'outil (aucun doublon d'effet de bord).
-pub async fn call_tool(
+async fn call_tool_kind(
+    kind: McpKind,
     name: &str,
     arguments: Value,
     timeout: Duration,
 ) -> Result<StudioToolResult, String> {
-    let mutex = session_lock();
+    let mutex = session_lock(kind);
     let mut guard = mutex.lock().await;
     if guard.is_none() {
-        *guard = Some(spawn_session().await?);
+        let launcher = match kind {
+            McpKind::Studio => resolve_studio_mcp()?,
+            McpKind::Blender => resolve_blender_mcp()?,
+        };
+        *guard = Some(spawn_session(kind, launcher).await?);
     }
     let attempt = {
         let session = guard
             .as_mut()
-            .ok_or_else(|| "Pont MCP Studio indisponible.".to_string())?;
+            .ok_or_else(|| format!("Pont MCP {} indisponible.", kind.display_name()))?;
         session.client.call_tool(name, arguments, timeout).await
     };
     match attempt {
@@ -548,14 +671,46 @@ pub async fn call_tool(
     }
 }
 
+/// Lance une session MCP Studio, vérifie la liste des outils, puis la garde
+/// pour les appels suivants. Aucun outil n'est exécuté par cette sonde.
+pub async fn probe_studio() -> Result<StudioSnapshot, String> {
+    probe_kind(McpKind::Studio).await
+}
+
+/// Sonde le serveur MCP Blender configuré (`blender-mcp` par défaut).
+pub async fn probe_blender() -> Result<BlenderSnapshot, String> {
+    probe_kind(McpKind::Blender).await
+}
+
+/// Exécute un outil MCP nommé sur la session persistante de Roblox Studio.
+/// En cas d'échec du transport, la session est refermée et l'erreur remonte
+/// sans rejouer automatiquement l'outil (aucun doublon d'effet de bord).
+pub async fn call_tool(
+    name: &str,
+    arguments: Value,
+    timeout: Duration,
+) -> Result<StudioToolResult, String> {
+    call_tool_kind(McpKind::Studio, name, arguments, timeout).await
+}
+
+/// Exécute un outil MCP nommé sur la session persistante de Blender.
+/// Même politique que Studio : aucun rejeu automatique après une erreur.
+pub async fn blender_call_tool(
+    name: &str,
+    arguments: Value,
+    timeout: Duration,
+) -> Result<StudioToolResult, String> {
+    call_tool_kind(McpKind::Blender, name, arguments, timeout).await
+}
+
 /// Résout le lanceur officiel du serveur MCP de Roblox Studio.
 ///
 /// `LUNA_STUDIO_MCP_PATH` permet de forcer un chemin précis (utile en test).
-pub fn resolve_studio_mcp() -> Result<PathBuf, String> {
+fn resolve_studio_mcp() -> Result<McpLaunch, String> {
     if let Some(override_path) = std::env::var_os("LUNA_STUDIO_MCP_PATH") {
         let path = PathBuf::from(override_path);
         if path.is_file() {
-            return Ok(path);
+            return Ok(McpLaunch::from_path(path));
         }
         return Err(format!(
             "LUNA_STUDIO_MCP_PATH pointe vers un fichier introuvable: {}",
@@ -565,12 +720,12 @@ pub fn resolve_studio_mcp() -> Result<PathBuf, String> {
 
     #[cfg(target_os = "windows")]
     {
-        resolve_windows_studio_mcp()
+        resolve_windows_studio_mcp().map(McpLaunch::from_path)
     }
 
     #[cfg(target_os = "macos")]
     {
-        resolve_macos_studio_mcp()
+        resolve_macos_studio_mcp().map(McpLaunch::from_path)
     }
 
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
@@ -580,6 +735,140 @@ pub fn resolve_studio_mcp() -> Result<PathBuf, String> {
                 .to_string(),
         )
     }
+}
+
+/// Résout le lanceur du serveur MCP Blender.
+///
+/// Ordre : `LUNA_BLENDER_MCP_PATH` (exécutable), `LUNA_BLENDER_MCP_COMMAND`
+/// (ligne de commande, ex. `uvx blender-mcp`), `blender-mcp` dans le PATH,
+/// puis `uvx blender-mcp` et `uv tool run blender-mcp`.
+fn resolve_blender_mcp() -> Result<McpLaunch, String> {
+    if let Some(override_path) = std::env::var_os("LUNA_BLENDER_MCP_PATH") {
+        let path = PathBuf::from(override_path);
+        if path.is_file() {
+            return Ok(McpLaunch::from_path(path));
+        }
+        return Err(format!(
+            "LUNA_BLENDER_MCP_PATH pointe vers un fichier introuvable: {}",
+            path.display()
+        ));
+    }
+
+    if let Ok(command) = std::env::var("LUNA_BLENDER_MCP_COMMAND") {
+        let trimmed = command.trim();
+        if !trimmed.is_empty() {
+            let parts = split_command_line(trimmed)?;
+            let Some((program, args)) = parts.split_first() else {
+                return Err("LUNA_BLENDER_MCP_COMMAND est vide.".to_string());
+            };
+            return Ok(McpLaunch::from_parts(program.clone(), args.to_vec()));
+        }
+    }
+
+    if let Some(path) = find_in_path("blender-mcp") {
+        return Ok(McpLaunch::from_path(path));
+    }
+    if let Some(uvx) = find_in_path("uvx") {
+        return Ok(McpLaunch::from_parts(
+            uvx.to_string_lossy().into_owned(),
+            vec!["blender-mcp".to_string()],
+        ));
+    }
+    if let Some(uv) = find_in_path("uv") {
+        return Ok(McpLaunch::from_parts(
+            uv.to_string_lossy().into_owned(),
+            vec![
+                "tool".to_string(),
+                "run".to_string(),
+                "blender-mcp".to_string(),
+            ],
+        ));
+    }
+
+    Err(
+        "Lanceur MCP Blender introuvable. Installe uv (https://docs.astral.sh/uv/) puis exécute `uvx blender-mcp`, ou définis LUNA_BLENDER_MCP_COMMAND (ex. `uvx blender-mcp` ou `uvx mcp-for-blender`) ou LUNA_BLENDER_MCP_PATH."
+            .to_string(),
+    )
+}
+
+fn split_command_line(input: &str) -> Result<Vec<String>, String> {
+    let mut parts = Vec::new();
+    let mut current = String::new();
+    let mut quote: Option<char> = None;
+    let mut has_token = false;
+    for ch in input.chars() {
+        match quote {
+            Some(active) if ch == active => {
+                quote = None;
+            }
+            Some(_) => current.push(ch),
+            None if ch == '"' || ch == '\'' => {
+                quote = Some(ch);
+                has_token = true;
+            }
+            None if ch.is_whitespace() => {
+                if has_token {
+                    parts.push(std::mem::take(&mut current));
+                    has_token = false;
+                }
+            }
+            None => {
+                current.push(ch);
+                has_token = true;
+            }
+        }
+    }
+    if quote.is_some() {
+        return Err("LUNA_BLENDER_MCP_COMMAND contient une guillemet non fermée.".to_string());
+    }
+    if has_token {
+        parts.push(current);
+    }
+    if parts.is_empty() {
+        return Err("LUNA_BLENDER_MCP_COMMAND est vide.".to_string());
+    }
+    Ok(parts)
+}
+
+fn find_in_path(executable: &str) -> Option<PathBuf> {
+    let path_var = std::env::var_os("PATH")?;
+    let has_extension = Path::new(executable).extension().is_some();
+    #[cfg(target_os = "windows")]
+    let extensions: Vec<String> = {
+        let raw = std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".to_string());
+        raw.split(';')
+            .map(str::trim)
+            .filter(|ext| !ext.is_empty())
+            .map(|ext| ext.to_ascii_lowercase())
+            .collect()
+    };
+    for directory in std::env::split_paths(&path_var) {
+        let base = directory.join(executable);
+        if has_extension && base.is_file() {
+            return Some(base);
+        }
+        #[cfg(target_os = "windows")]
+        {
+            for ext in &extensions {
+                let candidate = directory.join(format!("{executable}{ext}"));
+                if candidate.is_file() {
+                    let lower = ext.to_ascii_lowercase();
+                    // Évite de lancer un script .cmd/.bat sans shell : les
+                    // lanceurs uv/pipx sont des .exe.
+                    if matches!(lower.as_str(), ".exe" | ".com") {
+                        return Some(candidate);
+                    }
+                }
+            }
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            if !has_extension && base.is_file() {
+                return Some(base);
+            }
+        }
+    }
+    None
 }
 
 #[cfg(target_os = "windows")]
@@ -759,11 +1048,6 @@ fn jsonrpc_error(error: &Value) -> String {
     }
 }
 
-fn timeout_message() -> String {
-    "Roblox Studio n'a pas répondu dans le délai imparti. Vérifie qu'un lieu est ouvert et que le serveur MCP est activé dans Studio (Assistant → … → Manage MCP Servers → Enable Studio as MCP server)."
-        .to_string()
-}
-
 fn truncate(text: &str, max_chars: usize) -> String {
     if text.chars().count() <= max_chars {
         return text.to_string();
@@ -841,6 +1125,35 @@ mod tests {
     fn parse_tool_rejects_empty_name() {
         assert!(parse_tool(&json!({ "name": "   " })).is_none());
         assert!(parse_tool(&json!({ "title": "Sans nom" })).is_none());
+    }
+
+    #[test]
+    fn parse_tool_result_keeps_text_and_structured_content() {
+        let result = json!({
+            "content": [{ "type": "text", "text": "ok" }],
+            "structuredContent": { "succes": true }
+        });
+        let parsed = parse_tool_result(&result);
+        assert_eq!(parsed.text, "ok");
+        assert!(!parsed.is_error);
+        assert_eq!(parsed.structured, Some(json!({ "succes": true })));
+    }
+
+    #[test]
+    fn split_command_line_handles_quotes_and_spaces() {
+        assert_eq!(
+            split_command_line("uvx blender-mcp").unwrap(),
+            vec!["uvx".to_string(), "blender-mcp".to_string()]
+        );
+        assert_eq!(
+            split_command_line("\"C:\\Program Files\\uv\\uvx.exe\" blender-mcp").unwrap(),
+            vec![
+                "C:\\Program Files\\uv\\uvx.exe".to_string(),
+                "blender-mcp".to_string()
+            ]
+        );
+        assert!(split_command_line("uvx \"blender-mcp").is_err());
+        assert!(split_command_line("   ").is_err());
     }
 
     #[test]

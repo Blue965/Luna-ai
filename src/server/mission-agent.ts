@@ -15,6 +15,7 @@ import { extractJsonObject, callLuna, type AiMessage } from "@/server/provider";
 import { getSystemPrompt } from "@/server/prompts";
 import type { AiProviderId, LunaLearning, MissionActivity, ModelUsage } from "@/lib/types";
 import { executeMissionTool, getAliveForUser, type ToolContext } from "@/server/tools";
+import { desktopSupportsBlender } from "@/server/studio-bridge";
 import { needsPlanProposal, type ThinkingMode } from "@/lib/mission-options";
 import { parseQuestionnaire, type MissionQuestionnaire } from "@/lib/mission-questions";
 
@@ -110,7 +111,10 @@ export async function runMissionTurn(
   input: MissionTurnInput,
   callbacks: MissionTurnCallbacks = {},
 ): Promise<MissionTurnOutput> {
-  const ctx: ToolContext = { userId: input.userId, conversationId: input.conversationId };
+  const ctx: ToolContext = {
+    userId: input.userId,
+    conversationId: input.conversationId,
+  };
   const activity: MissionActivity[] = [];
   const questionnaires: MissionQuestionnaire[] = [];
 
@@ -119,20 +123,29 @@ export async function runMissionTurn(
   const studioContext = connection
     ? `Plugin Roblox Studio : connecté au lieu « ${connection.placeName ?? "inconnu"} » (placeId ${connection.placeId ?? "?"}).`
     : "Plugin Roblox Studio : NON connecté (les outils studio_* échoueront ; si nécessaire, explique le jumelage via le bouton « Roblox Studio »).";
+  const blenderContext =
+    connection && desktopSupportsBlender(connection.studioVersion)
+      ? "Blender MCP : disponible via Luna Desktop (outils blender_* ; mutations après plan accepté, Python libre après confirmation locale)."
+      : "Blender MCP : NON connecté (les outils blender_* échoueront ; Luna Desktop 0.4.1+ avec `uvx blender-mcp` et l'add-on Blender MCP sur le port 9876 sont nécessaires).";
   const dateContext = `Date du jour : ${new Date().toLocaleDateString("fr-FR", { timeZone: "Europe/Paris" })}.`;
 
   // Rappel déterministe pour les demandes de création/modification : le
   // premier outil DOIT être propose_plan (les modèles l'oublient parfois).
   // En mode Questions, Luna doit d'abord poser son questionnaire.
-  const questionHint = input.questionMode === true
-    ? "MODE QUESTIONS ACTIF : ton PREMIER appel d'outil doit être poser_questions (1 à 4 questions à choix, avec des options concrètes adaptées à la demande). Ne propose pas de plan et n'exécute rien avant que l'utilisateur ait coché ses réponses."
-    : "";
-  const planHint = input.questionMode !== true && needsPlanProposal(input.userMessage, input.acceptedPlan === true)
-    ? "RAPPEL OBLIGATOIRE : cette demande implique de créer ou modifier quelque chose → ton PREMIER appel d'outil doit être propose_plan (ou poser_questions si des précisions indispensables manquent), AVANT de répondre. Ne rédige jamais le plan en markdown."
-    : "";
+  const questionHint =
+    input.questionMode === true
+      ? "MODE QUESTIONS ACTIF : ton PREMIER appel d'outil doit être poser_questions (1 à 4 questions à choix, avec des options concrètes adaptées à la demande). Ne propose pas de plan et n'exécute rien avant que l'utilisateur ait coché ses réponses."
+      : "";
+  const planHint =
+    input.questionMode !== true && needsPlanProposal(input.userMessage, input.acceptedPlan === true)
+      ? "RAPPEL OBLIGATOIRE : cette demande implique de créer ou modifier quelque chose → ton PREMIER appel d'outil doit être propose_plan (ou poser_questions si des précisions indispensables manquent), AVANT de répondre. Ne rédige jamais le plan en markdown."
+      : "";
 
   const skillContext = [
-    ...input.history.filter((message) => message.role === "user").slice(-4).map((message) => message.content),
+    ...input.history
+      .filter((message) => message.role === "user")
+      .slice(-4)
+      .map((message) => message.content),
     input.userMessage,
   ].join("\n");
   const systemPrompt = getSystemPrompt("mission", skillContext, input.learning);
@@ -141,7 +154,7 @@ export async function runMissionTurn(
     ...input.history,
     {
       role: "user",
-      content: `${input.userMessage}\n\n[Contexte serveur] ${studioContext} ${dateContext}${questionHint ? ` ${questionHint}` : ""}${planHint ? ` ${planHint}` : ""}`,
+      content: `${input.userMessage}\n\n[Contexte serveur] ${studioContext} ${blenderContext} ${dateContext}${questionHint ? ` ${questionHint}` : ""}${planHint ? ` ${planHint}` : ""}`,
     },
   ];
 
@@ -182,7 +195,7 @@ export async function runMissionTurn(
       messages,
       input.builtinModel,
       input.thinkingMode ?? "standard",
-      callbacks.onDelta ? forwardDelta : undefined
+      callbacks.onDelta ? forwardDelta : undefined,
     );
     provider = aiResult.provider;
     demo = aiResult.demo;
@@ -219,15 +232,26 @@ export async function runMissionTurn(
       const { outcome, activity: act } = await executeMissionTool(
         parsed.outil,
         parsed.args ?? {},
-        ctx
+        ctx,
       );
       activity.push(act);
       callbacks.onActivity?.(act);
-      if (parsed.outil === "poser_questions" && outcome.ok && outcome.data && typeof outcome.data === "object" && "questionnaire" in outcome.data) {
-        const questionnaire = parseQuestionnaire((outcome.data as { questionnaire?: unknown }).questionnaire);
+      if (
+        parsed.outil === "poser_questions" &&
+        outcome.ok &&
+        outcome.data &&
+        typeof outcome.data === "object" &&
+        "questionnaire" in outcome.data
+      ) {
+        const questionnaire = parseQuestionnaire(
+          (outcome.data as { questionnaire?: unknown }).questionnaire,
+        );
         if (questionnaire) questionnaires.push(questionnaire);
       }
-      messages.push({ role: "assistant", content: aiResult.content.slice(0, 4000) });
+      messages.push({
+        role: "assistant",
+        content: aiResult.content.slice(0, 4000),
+      });
       messages.push({
         role: "user",
         content: `[Résultat outil ${parsed.outil}] ${JSON.stringify(outcome.data ?? { succes: outcome.ok }).slice(0, parsed.outil === "studio_lire_script" ? 40_000 : MAX_TOOL_RESULT_CHARS)}`,
@@ -236,7 +260,11 @@ export async function runMissionTurn(
     }
 
     // Réponse finale : enveloppe JSON historique {"action":"reponse",…}.
-    if (parsed?.action === "reponse" && typeof parsed.contenu === "string" && parsed.contenu.trim()) {
+    if (
+      parsed?.action === "reponse" &&
+      typeof parsed.contenu === "string" &&
+      parsed.contenu.trim()
+    ) {
       reply = parsed.contenu.trim();
       break;
     }
@@ -248,8 +276,9 @@ export async function runMissionTurn(
         { role: "assistant", content: aiResult.content.slice(0, 4000) },
         {
           role: "user",
-          content: '[SYSTÈME] Ton JSON d\'appel d\'outil était illisible. Renvoie UNIQUEMENT l\'objet JSON valide {"action":"outil","outil":"…","args":{…},"message":"…"}, sans AUCUN texte avant ou après, guillemets correctement échappés.',
-        }
+          content:
+            '[SYSTÈME] Ton JSON d\'appel d\'outil était illisible. Renvoie UNIQUEMENT l\'objet JSON valide {"action":"outil","outil":"…","args":{…},"message":"…"}, sans AUCUN texte avant ou après, guillemets correctement échappés.',
+        },
       );
       continue;
     }
@@ -262,7 +291,8 @@ export async function runMissionTurn(
   }
 
   if (!reply) {
-    reply = "Je n'ai pas pu terminer cette demande (trop d'étapes). Reformule ou découpe-la en plusieurs messages.";
+    reply =
+      "Je n'ai pas pu terminer cette demande (trop d'étapes). Reformule ou découpe-la en plusieurs messages.";
   }
 
   return { reply, activity, questionnaires, provider, demo, model };
@@ -279,10 +309,14 @@ export async function runMissionTurn(
 export async function appendNewPlanMarkers(
   conversationId: string,
   reply: string,
-  since: Date
+  since: Date,
 ): Promise<string> {
-  const { data } = await supabaseAdmin.from("action_plans").select("id")
-    .eq("conversation_id", conversationId).gte("created_at", since.toISOString()).order("created_at", { ascending: true });
+  const { data } = await supabaseAdmin
+    .from("action_plans")
+    .select("id")
+    .eq("conversation_id", conversationId)
+    .gte("created_at", since.toISOString())
+    .order("created_at", { ascending: true });
   const newPlans = data ?? [];
   if (newPlans.length === 0) return reply;
   return reply + "\n\n" + newPlans.map((p) => `[[PLAN:${p.id}]]`).join("\n\n");

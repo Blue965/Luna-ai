@@ -13,13 +13,13 @@ import {
 import {
   isLunaDesktop,
   normalizeDesktopError,
+  probeBlender,
   probeStudio,
+  type BlenderSnapshot,
+  type DesktopToolInfo,
   type StudioSnapshot,
 } from "@/lib/desktop-bridge";
-import {
-  getDesktopStudioBridge,
-  type DesktopBridgeState,
-} from "@/lib/desktop-studio-bridge";
+import { getDesktopStudioBridge, type DesktopBridgeState } from "@/lib/desktop-studio-bridge";
 
 type BridgeState = "idle" | "loading" | "connected" | "error";
 
@@ -30,20 +30,29 @@ export interface DesktopStudioWidgetProps {
 const PHASE_LABEL: Record<DesktopBridgeState["phase"], string> = {
   inactive: "Pont inactif",
   starting: "Démarrage du pont…",
-  connecting: "Synchronisation avec Studio…",
-  online: "Luna pilote Studio via le pont desktop",
+  connecting: "Synchronisation avec les ponts MCP…",
+  online: "Luna pilote Studio et Blender via le pont desktop",
   error: "Pont interrompu",
   unauthorized: "Connexion Luna requise",
 };
 
-export function DesktopStudioWidget({
-  signedIn = false,
-}: DesktopStudioWidgetProps) {
+function toolBadgeClass(tool: DesktopToolInfo): string {
+  return tool.readOnly ? "is-readonly" : tool.destructive ? "is-destructive" : "is-write";
+}
+
+function toolBadgeLabel(tool: DesktopToolInfo): string {
+  return tool.readOnly ? "Lecture" : tool.destructive ? "Destructif" : "Écriture";
+}
+
+export function DesktopStudioWidget({ signedIn = false }: DesktopStudioWidgetProps) {
   const [desktop, setDesktop] = useState(false);
   const [open, setOpen] = useState(false);
   const [status, setStatus] = useState<BridgeState>("idle");
   const [snapshot, setSnapshot] = useState<StudioSnapshot | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [blenderStatus, setBlenderStatus] = useState<BridgeState>("idle");
+  const [blenderSnapshot, setBlenderSnapshot] = useState<BlenderSnapshot | null>(null);
+  const [blenderError, setBlenderError] = useState<string | null>(null);
   const [bridgeState, setBridgeState] = useState<DesktopBridgeState>(() =>
     getDesktopStudioBridge().getState(),
   );
@@ -89,19 +98,31 @@ export function DesktopStudioWidget({
     const current = ++requestId.current;
     setStatus("loading");
     setError(null);
-    try {
-      const result = await probeStudio();
-      if (!mounted.current || current !== requestId.current) return;
-      setSnapshot(result);
-      setStatus(result.connected ? "connected" : "error");
-      if (!result.connected) {
+    setBlenderStatus("loading");
+    setBlenderError(null);
+    const [studioResult, blenderResult] = await Promise.allSettled([probeStudio(), probeBlender()]);
+    if (!mounted.current || current !== requestId.current) return;
+    if (studioResult.status === "fulfilled") {
+      setSnapshot(studioResult.value);
+      setStatus(studioResult.value.connected ? "connected" : "error");
+      if (!studioResult.value.connected) {
         setError("Le pont MCP de Studio n'a pas répondu comme prévu.");
       }
-    } catch (probeError) {
-      if (!mounted.current || current !== requestId.current) return;
+    } else {
       setSnapshot(null);
       setStatus("error");
-      setError(normalizeDesktopError(probeError));
+      setError(normalizeDesktopError(studioResult.reason));
+    }
+    if (blenderResult.status === "fulfilled") {
+      setBlenderSnapshot(blenderResult.value);
+      setBlenderStatus(blenderResult.value.connected ? "connected" : "error");
+      if (!blenderResult.value.connected) {
+        setBlenderError("Le serveur MCP Blender n'a pas répondu comme prévu.");
+      }
+    } else {
+      setBlenderSnapshot(null);
+      setBlenderStatus("error");
+      setBlenderError(normalizeDesktopError(blenderResult.reason));
     }
   }, []);
 
@@ -113,51 +134,60 @@ export function DesktopStudioWidget({
   if (!desktop) return null;
 
   const bridge = getDesktopStudioBridge();
-  const loading = status === "loading";
+  const loading = status === "loading" || blenderStatus === "loading";
   const connected = status === "connected" && snapshot !== null;
+  const blenderConnected =
+    bridgeState.blenderConnected || (blenderStatus === "connected" && blenderSnapshot !== null);
   const bridgeOnline = bridgeState.phase === "online";
   const bridgeError =
     bridgeState.error && bridgeState.phase !== "online" ? bridgeState.error : null;
+  const anyConnected = connected || blenderConnected;
+  const engines = [connected ? "Studio" : "", blenderConnected ? "Blender" : ""].filter(Boolean);
+  const liveBlenderError =
+    blenderError || (!blenderConnected && bridgeOnline ? bridgeState.blenderError : null);
+  const hasError = Boolean(error || liveBlenderError || bridgeError);
   const dotClass = review
     ? "is-loading"
-    : error
-      ? "is-error"
-      : bridgeError
+    : loading || (signedIn && !bridgeOnline)
+      ? "is-loading"
+      : hasError && !anyConnected
         ? "is-error"
-        : loading || (signedIn && !bridgeOnline)
-          ? "is-loading"
-          : connected
-            ? "is-connected"
-            : status === "error"
-              ? "is-error"
-              : "";
+        : anyConnected
+          ? "is-connected"
+          : hasError
+            ? "is-error"
+            : "";
   const summary = review
-    ? "Confirmation Studio requise"
-    : bridgeOnline && connected
-      ? "Studio connecté · pont actif"
+    ? review.language === "python"
+      ? "Confirmation Blender requise"
+      : "Confirmation Studio requise"
+    : bridgeOnline && engines.length > 0
+      ? `${engines.join(" + ")} connecté${engines.length > 1 ? "s" : ""} · pont actif`
       : loading
-        ? "Connexion à Studio…"
-        : connected
-          ? "Studio connecté via MCP"
-          : status === "error"
-            ? "Studio non joignable"
+        ? anyConnected
+          ? "Connexion aux ponts MCP…"
+          : "Connexion MCP…"
+        : engines.length > 0
+          ? `${engines.join(" + ")} connecté${engines.length > 1 ? "s" : ""} via MCP`
+          : status === "error" || blenderStatus === "error"
+            ? "MCP non joignable"
             : "Luna Desktop";
 
   const bridgeDetail = bridgeOnline
-    ? `${bridgeState.placeName ?? "Lieu ouvert"}${bridgeState.pairingCode ? ` · code ${bridgeState.pairingCode}` : ""} · ${bridgeState.executedCount} commande${bridgeState.executedCount === 1 ? "" : "s"}`
+    ? `${bridgeState.placeName ?? (blenderConnected ? "Blender" : "Lieu ouvert")}${bridgeState.pairingCode ? ` · code ${bridgeState.pairingCode}` : ""} · ${bridgeState.executedCount} commande${bridgeState.executedCount === 1 ? "" : "s"}`
     : PHASE_LABEL[bridgeState.phase];
 
-  const remainingSec = review
-    ? Math.max(0, Math.ceil((review.deadline - nowMs) / 1000))
-    : 0;
+  const remainingSec = review ? Math.max(0, Math.ceil((review.deadline - nowMs) / 1000)) : 0;
+  const totalTools = (snapshot?.tools.length ?? 0) + (blenderSnapshot?.tools.length ?? 0);
+  const reviewTitle =
+    review?.language === "python"
+      ? "Exécution Python (Blender) — confirmation locale"
+      : "Exécution Luau (Studio) — confirmation locale";
 
   return (
     <div className="desktop-bridge" data-open={open ? "true" : "false"}>
       {open ? (
-        <section
-          className="desktop-bridge-panel"
-          aria-label="Pont MCP Luna Desktop"
-        >
+        <section className="desktop-bridge-panel" aria-label="Pont MCP Luna Desktop">
           <div className="desktop-bridge-panel-head">
             <div className="desktop-bridge-panel-title">
               <span className="desktop-bridge-logo" aria-hidden="true">
@@ -165,7 +195,7 @@ export function DesktopStudioWidget({
               </span>
               <div>
                 <strong>Luna Desktop</strong>
-                <small>Pont MCP local · plan + confirmation locale</small>
+                <small>Ponts MCP locaux Studio + Blender · plan + confirmation locale</small>
               </div>
             </div>
             <button
@@ -179,11 +209,19 @@ export function DesktopStudioWidget({
           </div>
 
           {review ? (
-            <div className="desktop-bridge-review" role="alertdialog" aria-label="Confirmation d'exécution Luau">
+            <div
+              className="desktop-bridge-review"
+              role="alertdialog"
+              aria-label={
+                review.language === "python"
+                  ? "Confirmation d'exécution Python dans Blender"
+                  : "Confirmation d'exécution Luau dans Studio"
+              }
+            >
               <div className="desktop-bridge-review-head">
                 <ShieldAlert size={16} />
                 <div>
-                  <strong>Exécution Luau — confirmation locale</strong>
+                  <strong>{reviewTitle}</strong>
                   <small>
                     {review.description} · expire dans {remainingSec} s
                   </small>
@@ -193,8 +231,8 @@ export function DesktopStudioWidget({
                 <code>{review.code}</code>
               </pre>
               <p className="desktop-bridge-review-note">
-                Relis le code exact avant d'autoriser. Rien ne s'exécute sans
-                ton accord ; chaque commande n'est tentée qu'une seule fois.
+                Relis le code exact avant d'autoriser. Rien ne s'exécute sans ton accord ; chaque
+                commande n'est tentée qu'une seule fois.
               </p>
               <div className="desktop-bridge-review-actions">
                 <button
@@ -220,7 +258,7 @@ export function DesktopStudioWidget({
             <>
               <dl className="desktop-bridge-meta">
                 <div>
-                  <dt>Serveur</dt>
+                  <dt>Serveur Studio</dt>
                   <dd>
                     {snapshot.serverName}
                     {snapshot.serverVersion ? ` ${snapshot.serverVersion}` : ""}
@@ -231,7 +269,7 @@ export function DesktopStudioWidget({
                   <dd>{snapshot.protocolVersion}</dd>
                 </div>
                 <div>
-                  <dt>Outils</dt>
+                  <dt>Outils Studio</dt>
                   <dd>{snapshot.tools.length} disponibles</dd>
                 </div>
                 <div>
@@ -244,25 +282,9 @@ export function DesktopStudioWidget({
                 </div>
               </dl>
 
-              <p
-                className="desktop-bridge-launcher"
-                title={snapshot.launcherPath}
-              >
+              <p className="desktop-bridge-launcher" title={snapshot.launcherPath}>
                 {snapshot.launcherPath}
               </p>
-
-              <div className="desktop-bridge-sync" data-phase={bridgeState.phase}>
-                <span
-                  className={`desktop-bridge-dot ${
-                    bridgeOnline ? "is-connected" : bridgeState.error ? "is-error" : "is-loading"
-                  }`}
-                  aria-hidden="true"
-                />
-                <div>
-                  <strong>{PHASE_LABEL[bridgeState.phase]}</strong>
-                  <small>{bridgeDetail}</small>
-                </div>
-              </div>
 
               <div className="desktop-bridge-tools-head">
                 <span>Outils exposés par Studio</span>
@@ -275,28 +297,77 @@ export function DesktopStudioWidget({
                       <strong>{tool.title || tool.name}</strong>
                       <code>{tool.name}</code>
                     </div>
-                    <span
-                      className={
-                        tool.readOnly
-                          ? "is-readonly"
-                          : tool.destructive
-                            ? "is-destructive"
-                            : "is-write"
-                      }
-                    >
-                      {tool.readOnly
-                        ? "Lecture"
-                        : tool.destructive
-                          ? "Destructif"
-                          : "Écriture"}
-                    </span>
+                    <span className={toolBadgeClass(tool)}>{toolBadgeLabel(tool)}</span>
                   </li>
                 ))}
               </ul>
+            </>
+          ) : null}
+
+          {blenderConnected && blenderSnapshot ? (
+            <>
+              <dl className="desktop-bridge-meta">
+                <div>
+                  <dt>Serveur Blender</dt>
+                  <dd>
+                    {blenderSnapshot.serverName}
+                    {blenderSnapshot.serverVersion ? ` ${blenderSnapshot.serverVersion}` : ""}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Protocole</dt>
+                  <dd>{blenderSnapshot.protocolVersion}</dd>
+                </div>
+                <div>
+                  <dt>Outils Blender</dt>
+                  <dd>{blenderSnapshot.tools.length} disponibles</dd>
+                </div>
+                <div>
+                  <dt>Add-on</dt>
+                  <dd>Blender MCP · port 9876</dd>
+                </div>
+              </dl>
+
+              <p className="desktop-bridge-launcher" title={blenderSnapshot.launcherPath}>
+                {blenderSnapshot.launcherPath}
+              </p>
+
+              <div className="desktop-bridge-tools-head">
+                <span>Outils exposés par Blender</span>
+                <span>{blenderSnapshot.tools.length}</span>
+              </div>
+              <ul className="desktop-bridge-tools scrollbar-thin">
+                {blenderSnapshot.tools.map((tool) => (
+                  <li key={tool.name}>
+                    <div>
+                      <strong>{tool.title || tool.name}</strong>
+                      <code>{tool.name}</code>
+                    </div>
+                    <span className={toolBadgeClass(tool)}>{toolBadgeLabel(tool)}</span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : null}
+
+          {connected || blenderConnected ? (
+            <>
+              <div className="desktop-bridge-sync" data-phase={bridgeState.phase}>
+                <span
+                  className={`desktop-bridge-dot ${
+                    bridgeOnline ? "is-connected" : bridgeState.error ? "is-error" : "is-loading"
+                  }`}
+                  aria-hidden="true"
+                />
+                <div>
+                  <strong>{PHASE_LABEL[bridgeState.phase]}</strong>
+                  <small>{bridgeDetail}</small>
+                </div>
+              </div>
               <p className="desktop-bridge-foot">
                 <ShieldCheck size={13} />
-                Les mutations Studio passent par un plan accepté ; le Luau libre
-                exige toujours ta confirmation locale ici.
+                Les mutations Studio et Blender passent par un plan accepté ; le Luau et le Python
+                libres exigent toujours ta confirmation locale ici.
               </p>
             </>
           ) : null}
@@ -319,26 +390,41 @@ export function DesktopStudioWidget({
               </div>
               <p>{error}</p>
               <ol>
+                <li>Ouvre la dernière version de Roblox Studio avec un lieu chargé.</li>
                 <li>
-                  Ouvre la dernière version de Roblox Studio avec un lieu
-                  chargé.
+                  Dans Studio : <strong>Assistant → … → Manage MCP Servers</strong>.
                 </li>
                 <li>
-                  Dans Studio :{" "}
-                  <strong>Assistant → … → Manage MCP Servers</strong>.
-                </li>
-                <li>
-                  Active <strong>Enable Studio as MCP server</strong>, puis
-                  revérifie.
+                  Active <strong>Enable Studio as MCP server</strong>, puis revérifie.
                 </li>
               </ol>
             </div>
           ) : null}
 
-          {loading && !snapshot ? (
+          {liveBlenderError ? (
+            <div className="desktop-bridge-error" role="alert">
+              <div className="desktop-bridge-error-title">
+                <CircleAlert size={15} />
+                <strong>Impossible de joindre le MCP de Blender</strong>
+              </div>
+              <p>{liveBlenderError}</p>
+              <ol>
+                <li>
+                  Installe <strong>uv</strong> puis lance <code>uvx blender-mcp</code> (ou définis{" "}
+                  <code>LUNA_BLENDER_MCP_COMMAND</code>).
+                </li>
+                <li>
+                  Ouvre Blender et active l'add-on <strong>Blender MCP</strong> sur le port 9876.
+                </li>
+                <li>Revérifie la connexion.</li>
+              </ol>
+            </div>
+          ) : null}
+
+          {loading && !snapshot && !blenderSnapshot ? (
             <div className="desktop-bridge-loading">
               <Loader2 size={15} className="animate-spin" />
-              Lancement du pont MCP local et lecture des outils…
+              Lancement des ponts MCP locaux et lecture des outils…
             </div>
           ) : null}
 
@@ -349,11 +435,7 @@ export function DesktopStudioWidget({
               onClick={() => void check()}
               disabled={loading}
             >
-              {loading ? (
-                <Loader2 size={13} className="animate-spin" />
-              ) : (
-                <RefreshCw size={13} />
-              )}
+              {loading ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />}
               Revérifier la connexion
             </button>
           </div>
@@ -368,30 +450,21 @@ export function DesktopStudioWidget({
           aria-expanded={open}
           title="Pont MCP Luna Desktop"
         >
-          <span
-            className={`desktop-bridge-dot ${dotClass}`}
-            aria-hidden="true"
-          />
+          <span className={`desktop-bridge-dot ${dotClass}`} aria-hidden="true" />
           <span className="desktop-bridge-summary">{summary}</span>
           {review ? (
             <span className="desktop-bridge-badge is-review">À confirmer</span>
-          ) : snapshot ? (
-            <span className="desktop-bridge-badge">
-              {snapshot.tools.length} outils
-            </span>
+          ) : totalTools > 0 ? (
+            <span className="desktop-bridge-badge">{totalTools} outils</span>
           ) : null}
-          <ChevronDown
-            size={13}
-            className="desktop-bridge-chevron"
-            aria-hidden="true"
-          />
+          <ChevronDown size={13} className="desktop-bridge-chevron" aria-hidden="true" />
         </button>
         <button
           type="button"
           className="desktop-bridge-refresh"
           onClick={() => void check()}
           disabled={loading}
-          aria-label="Revérifier la connexion à Roblox Studio"
+          aria-label="Revérifier la connexion aux ponts MCP"
         >
           <RefreshCw size={13} className={loading ? "animate-spin" : ""} />
         </button>

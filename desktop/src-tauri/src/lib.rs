@@ -120,6 +120,24 @@ async fn studio_call_tool(
     mcp::call_tool(&name, arguments, timeout).await
 }
 
+/// Sonde le serveur MCP local de Blender et renvoie ses outils. Aucun outil
+/// n'est exécuté : seul `initialize` + `tools/list` sont envoyés.
+#[tauri::command]
+async fn blender_probe() -> Result<mcp::BlenderSnapshot, String> {
+    mcp::probe_blender().await
+}
+
+/// Exécute un outil MCP nommé sur la session persistante de Blender.
+#[tauri::command]
+async fn blender_call_tool(
+    name: String,
+    arguments: Value,
+    timeout_ms: Option<u64>,
+) -> Result<mcp::StudioToolResult, String> {
+    let timeout = Duration::from_millis(timeout_ms.unwrap_or(45_000).clamp(1_000, 950_000));
+    mcp::blender_call_tool(&name, arguments, timeout).await
+}
+
 pub fn run() {
     tauri::Builder::default()
         .on_page_load(|webview, payload| {
@@ -141,7 +159,9 @@ pub fn run() {
             app_info,
             open_external_url,
             studio_probe,
-            studio_call_tool
+            studio_call_tool,
+            blender_probe,
+            blender_call_tool
         ])
         .run(tauri::generate_context!())
         .expect("Erreur au lancement de Luna Desktop");

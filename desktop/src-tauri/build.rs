@@ -6,6 +6,8 @@ fn main() {
                 "open_external_url",
                 "studio_probe",
                 "studio_call_tool",
+                "blender_probe",
+                "blender_call_tool",
             ]),
         ),
     )

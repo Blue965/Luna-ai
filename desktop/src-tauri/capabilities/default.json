@@ -1,6 +1,6 @@
 {
   "identifier": "default",
-  "description": "Permissions de la fenêtre principale de Luna Desktop : origine Luna distante autorisée pour le pont MCP Studio local et les commandes locales de lecture.",
+  "description": "Permissions de la fenêtre principale de Luna Desktop : origine Luna distante autorisée pour les ponts MCP locaux Studio et Blender et les commandes locales de lecture.",
   "windows": ["main"],
   "remote": {
     "urls": ["https://luna-studio-ai.vercel.app/*"]
@@ -14,6 +14,8 @@
     "allow-app-info",
     "allow-open-external-url",
     "allow-studio-probe",
-    "allow-studio-call-tool"
+    "allow-studio-call-tool",
+    "allow-blender-probe",
+    "allow-blender-call-tool"
   ]
 }
