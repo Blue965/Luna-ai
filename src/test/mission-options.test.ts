@@ -7,6 +7,10 @@ describe("Thinking mode", () => {
     expect(missionSchema.parse({ message: "Bonjour Luna" }).thinkingMode).toBe("standard");
     expect(reasoningEffort("standard")).toBe("low");
   });
+  it("accepts medium effort for both chat and plan actions", () => {
+    expect(reasoningEffort(missionSchema.parse({ message: "Analyse ce jeu", thinkingMode: "balanced" }).thinkingMode)).toBe("medium");
+    expect(missionPlanActionSchema.shape.thinkingMode.parse("balanced")).toBe("balanced");
+  });
   it("uses high effort when Thinking is enabled", () => {
     expect(reasoningEffort(missionSchema.parse({ message: "Crée une boutique", thinkingMode: "thinking" }).thinkingMode)).toBe("high");
   });

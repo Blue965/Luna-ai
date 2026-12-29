@@ -119,6 +119,8 @@ const QUALITY_GUIDE = `
   - Direction artistique adaptée au jeu et à la demande : palette cohérente, contraste lisible, UICorner/UIStroke/UIGradient seulement si utiles, police Roblox réelle ou FontFace autorisée ; TextScaled avec UITextSizeConstraint seulement si pertinent.
   - Animations fluides avec TweenService (ouverture/fermeture, survol, clic), feedback visuel sur chaque bouton.
   - Compatible manette et tactile (Activated plutôt que MouseButton1Click), lisible et accessible.
+- Pour une correction, relie le symptôme à une observation du projet. Si tu ne peux pas lancer le jeu, donne la manipulation et le résultat attendu pour que le créateur puisse vérifier.
+- Pour une mécanique multijoueur, vérifie au moins un cas à deux joueurs quand il est pertinent (par exemple, un achat effectué par un joueur ne débite que son propre solde).
 - Code organisé (ModuleScripts réutilisables), commenté en français, prêt à coller dans Roblox Studio.`;
 
 export class AiGatewayError extends Error {
@@ -245,7 +247,9 @@ async function callOpenAiCompatible(
     ...options.headers,
   };
   if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
-  const requestedMax = mode === "thinking" ? 32768 : 16384;
+  const requestedMax = { standard: 16384, balanced: 24576, thinking: 32768 }[mode];
+  const supportsEffort = baseUrl === "https://api.groq.com/openai/v1" &&
+    (model === "openai/gpt-oss-120b" || model === "openai/gpt-oss-20b");
   let response: Response;
   try {
     response = await fetch(`${baseUrl}/chat/completions`, {
@@ -258,7 +262,7 @@ async function callOpenAiCompatible(
         max_tokens: options.maxTokensCap
           ? Math.min(requestedMax, options.maxTokensCap)
           : requestedMax,
-        ...(mode === "thinking" ? { reasoning_effort: "high" } : {}),
+        ...(supportsEffort ? { reasoning_effort: reasoningEffort(mode) } : {}),
         ...(onDelta ? { stream: true } : {}),
       }),
       signal: AbortSignal.timeout(onDelta ? 180_000 : 90_000),
@@ -441,8 +445,7 @@ async function callCohere(
         })),
       ],
       temperature: 0.25,
-      max_tokens: 8192,
-      ...(mode === "thinking" ? { thinking: { type: "enabled" } } : {}),
+      max_tokens: mode === "standard" ? 4096 : 8192,
     }),
     signal: AbortSignal.timeout(90_000),
   });
@@ -481,7 +484,8 @@ export async function callLuna(
   const fullSystem =
     system +
     QUALITY_GUIDE +
-    (thinkingMode === "thinking" ? THINKING_GUIDE : "");
+    (thinkingMode === "thinking" ? THINKING_GUIDE :
+      thinkingMode === "balanced" ? "\nVérifie les dépendances utiles à la demande et propose un test concret dans Roblox Studio." : "");
   const attempts: Array<{
     provider: AiProviderId;
     run: (emit?: (delta: string) => void) => Promise<string>;

@@ -3347,6 +3347,16 @@
     0 0 0 3px rgba(139, 92, 246, 0.11),
     inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
+.mwx-effort-select {
+  color: inherit;
+  background: transparent;
+  border: 0;
+  font: inherit;
+  cursor: pointer;
+}
+.mwx-effort-select option { background: #171826; color: #f0efff; }
+.mwx-effort-select:focus-visible { outline: 2px solid #bca5ff; }
+
 .mwx-textarea {
   field-sizing: content;
   box-sizing: border-box;

@@ -143,6 +143,12 @@ const asStr = (v: unknown, fb: string) => (typeof v === "string" && v.trim() ? v
 /* ------------------------------ Config ------------------------------ */
 export async function config(): Promise<Response> {
   const cfg: AppPublicConfig = {
+    unconfiguredModelPrefixes: Object.entries({
+      openai: process.env.LOVABLE_API_KEY, google: process.env.LOVABLE_API_KEY,
+      groq: process.env.GROQ_API_KEY, cohere: process.env.COHERE_API_KEY,
+      requesty: process.env.REQUESTY_API_KEY, orcarouter: process.env.ORCAROUTER_API_KEY,
+      openrouter: process.env.OPENROUTER_API_KEY, xkiro: process.env.XKIRO_API_KEY,
+    }).filter(([, key]) => !key?.trim()).map(([prefix]) => prefix),
     robloxOAuthConfigured: isRobloxOAuthConfigured(),
     aiProvider: "lovable",
     version: "1.2.0",

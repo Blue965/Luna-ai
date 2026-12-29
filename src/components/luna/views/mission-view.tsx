@@ -45,7 +45,7 @@ import { useLunaStore } from "@/hooks/use-luna-store";
 import { toast } from "sonner";
 import { useStepSounds } from "@/hooks/use-step-sounds";
 import { changedStepSounds } from "@/lib/plan-sound-events";
-import type { ThinkingMode } from "@/lib/mission-options";
+import { readThinkingMode, type ThinkingMode } from "@/lib/mission-options";
 import {
   decodeQuestionnaireMarker,
   displayUserContent,
@@ -324,9 +324,7 @@ export function MissionView({
     try {
       setSoundEnabled(localStorage.getItem("luna-step-sounds") !== "off");
       setThinkingMode(
-        localStorage.getItem("luna-thinking") === "thinking"
-          ? "thinking"
-          : "standard",
+        readThinkingMode(localStorage.getItem("luna-thinking")),
       );
       setQuestionMode(localStorage.getItem("luna-questions") === "on");
     } catch {
@@ -1202,27 +1200,24 @@ export function MissionView({
                   aria-label="Message pour Luna"
                 />
                 <div className="mwx-composer-bar">
-                  <button
-                    type="button"
-                    className="mwx-mode-btn"
-                    aria-pressed={thinkingMode === "thinking"}
-                    aria-label="Mode Thinking"
-                    title="Réflexion renforcée — peut prendre plus de temps"
-                    disabled={busy || coolingDown}
-                    onClick={() => {
-                      const mode =
-                        thinkingMode === "thinking" ? "standard" : "thinking";
-                      setThinkingMode(mode);
-                      try {
-                        localStorage.setItem("luna-thinking", mode);
-                      } catch {
-                        /* optional */
-                      }
-                    }}
-                  >
-                    <BrainCircuit size={14} />{" "}
-                    <span className="mwx-mode-label">Thinking</span>
-                  </button>
+                  <label className="mwx-mode-btn" title="Profondeur de réflexion">
+                    <BrainCircuit size={14} aria-hidden="true" />
+                    <select
+                      aria-label="Profondeur de réflexion"
+                      className="mwx-effort-select"
+                      disabled={busy || coolingDown}
+                      value={thinkingMode}
+                      onChange={(event) => {
+                        const mode = readThinkingMode(event.target.value);
+                        setThinkingMode(mode);
+                        try { localStorage.setItem("luna-thinking", mode); } catch { /* optional */ }
+                      }}
+                    >
+                      <option value="standard">Rapide</option>
+                      <option value="balanced">Équilibré</option>
+                      <option value="thinking">Approfondi</option>
+                    </select>
+                  </label>
                   <button
                     type="button"
                     className="mwx-mode-btn"

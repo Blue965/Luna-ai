@@ -2,6 +2,7 @@
  * Schémas de validation Zod — utilisés côté serveur (API) et côté client (formulaires).
  * Toutes les entrées utilisateur passent par ces schémas avant tout traitement.
  */
+import { THINKING_MODES } from "./mission-options";
 import { z } from "zod";
 import { studioPathSchema } from "./studio-tool-validation";
 import { BUILTIN_MODELS, LUNA_LESSON_MAX_LENGTH, LUNA_MAX_LESSONS } from "./types";
@@ -92,7 +93,7 @@ export const missionAnswersSchema = z.object({
 });
 
 export const missionSchema = z.object({
-  thinkingMode: z.enum(["standard", "thinking"]).default("standard"),
+  thinkingMode: z.enum(THINKING_MODES).default("standard"),
   /** Mode Questions : Luna prépare un questionnaire à cocher avant d'agir. */
   questionMode: z.boolean().default(false),
   /** Réponses cochées à un questionnaire posé par Luna. */
@@ -109,7 +110,7 @@ export type MissionInput = z.infer<typeof missionSchema>;
 
 /** Acceptation ou refus d'un plan proposé par Luna. */
 export const missionPlanActionSchema = z.object({
-  thinkingMode: z.enum(["standard", "thinking"]).default("standard"),
+  thinkingMode: z.enum(THINKING_MODES).default("standard"),
   conversationId: z.string().uuid(),
   planId: z.string().uuid(),
   action: z.enum(["accept", "refuse"]),

@@ -1,4 +1,9 @@
-export type ThinkingMode = "standard" | "thinking";
+export const THINKING_MODES = ["standard", "balanced", "thinking"] as const;
+export type ThinkingMode = (typeof THINKING_MODES)[number];
+
+export function readThinkingMode(value: string | null): ThinkingMode {
+  return value === "balanced" || value === "thinking" ? value : "standard";
+}
 
 /** Acceptance comes only from the authenticated plan handler, never user text. */
 export function needsPlanProposal(message: string, acceptedPlan: boolean): boolean {
@@ -13,8 +18,8 @@ export function needsPlanProposal(message: string, acceptedPlan: boolean): boole
   return mutating || /\bscript\w*\b/i.test(normalized);
 }
 
-export function reasoningEffort(mode: ThinkingMode): "low" | "high" {
-  return mode === "thinking" ? "high" : "low";
+export function reasoningEffort(mode: ThinkingMode): "low" | "medium" | "high" {
+  return ({ standard: "low", balanced: "medium", thinking: "high" } as const)[mode];
 }
 
 export const THINKING_GUIDE = `\n\nMode Thinking actif : examine les contraintes, les dépendances, les cas limites et la sécurité avant chaque décision. Vérifie la cohérence des résultats d'outils avant de continuer. Fournis uniquement la réponse utile et un bilan des vérifications, jamais ton raisonnement interne. Respecte le format de sortie et l'acceptation obligatoire du plan.`;

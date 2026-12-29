@@ -574,6 +574,7 @@ export interface UserProfile {
 }
 
 export interface AppPublicConfig {
+  unconfiguredModelPrefixes?: string[];
   robloxOAuthConfigured: boolean;
   aiProvider: AiProviderId;
   version: string;

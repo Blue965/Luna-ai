@@ -76,6 +76,23 @@ describe("Luna provider fallback", () => {
     expect(result.content).toBe("Réponse directe");
   });
 
+  it.each([
+    ["groq/openai/gpt-oss-20b", "medium"],
+    ["groq/llama-3.3-70b-versatile", undefined],
+  ])("sends a supported effort parameter for %s", async (model, effort) => {
+    vi.stubEnv("GROQ_API_KEY", "test");
+    const fetchMock = vi.fn(async (_url: string, options: RequestInit) => {
+      const body = JSON.parse(String(options.body));
+      expect(body.model).toBe(model.slice(5));
+      expect(body.reasoning_effort).toBe(effort);
+      expect(body.messages[0].content).toContain("test concret");
+      return Response.json({ choices: [{ message: { content: "OK" } }] });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    expect((await callLuna("Studio", [{ role: "user", content: "Bonjour" }], model, "balanced")).provider).toBe("groq");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it("uses the current Groq GPT-OSS model", async () => {
     vi.stubEnv("ORCAROUTER_API_KEY", "");
     vi.stubEnv("XKIRO_API_KEY", "");

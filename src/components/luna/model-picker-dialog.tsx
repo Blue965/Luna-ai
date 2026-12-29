@@ -20,6 +20,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { ModelBrandIcon } from "@/components/luna/model-brand-icon";
+import { useLunaStore } from "@/hooks/use-luna-store";
 import { cn } from "@/lib/utils";
 import {
   BUILTIN_MODELS,
@@ -61,6 +62,7 @@ export function ModelPickerDialog({
   builtinModel,
   onPickBuiltin,
 }: ModelPickerDialogProps) {
+  const missing = useLunaStore((state) => state.config?.unconfiguredModelPrefixes);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="overflow-hidden gap-0 rounded-2xl border-white/10 bg-[#0c0c15] p-0 text-zinc-100 shadow-2xl shadow-violet-950/60 sm:max-w-[680px] sm:rounded-2xl [&>button]:right-5 [&>button]:top-5 [&>button]:text-zinc-500 [&>button:hover]:text-zinc-100">
@@ -105,10 +107,12 @@ export function ModelPickerDialog({
                 className="mb-1 [&_[cmdk-group-heading]]:flex [&_[cmdk-group-heading]]:items-center [&_[cmdk-group-heading]]:gap-1.5 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:font-mono [&_[cmdk-group-heading]]:text-[10px] [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-[0.16em] [&_[cmdk-group-heading]]:text-zinc-500"
               >
                 {models.map((model) => {
+                  const needsKey = missing?.includes(model.id.split("/")[0]);
                   const active = builtinModel === model.id;
                   return (
                     <CommandItem
                       key={model.id}
+                      disabled={needsKey}
                       value={`${model.label} ${model.provider} ${MODEL_BRAND_LABELS[model.brand]} ${model.tag ?? ""} ${model.note}`}
                       onSelect={() => {
                         onPickBuiltin(model.id);
@@ -145,7 +149,7 @@ export function ModelPickerDialog({
                           ) : null}
                         </span>
                         <span className="mt-0.5 block truncate text-[11.5px] text-zinc-500">
-                          {model.note}
+                          {needsKey ? "Fournisseur à connecter sur le serveur" : model.note}
                         </span>
                       </span>
                       <span className="hidden shrink-0 rounded-full border border-white/[0.07] bg-white/[0.03] px-2 py-0.5 font-mono text-[9.5px] text-zinc-500 sm:inline">
