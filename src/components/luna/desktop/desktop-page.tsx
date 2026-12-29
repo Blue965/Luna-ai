@@ -8,9 +8,20 @@ import type { AppPublicConfig, UserProfile } from "@/lib/types";
 import { DesktopAuth } from "./desktop-auth";
 import { DesktopShell } from "./desktop-shell";
 
+import { DesktopFrame } from "./desktop-frame";
+
 type Phase = "splash" | "auth" | "ready" | "error";
 
 export function DesktopPage() {
+  const [project, setProject] = useState("");
+  return (
+    <DesktopFrame project={project}>
+      <DesktopContent onProjectChange={setProject} />
+    </DesktopFrame>
+  );
+}
+
+function DesktopContent({ onProjectChange }: { onProjectChange: (name: string) => void }) {
   const { isLoaded, isSignedIn } = useAuth();
   const user = useLunaStore((s) => s.user);
   const setUser = useLunaStore((s) => s.setUser);
@@ -105,5 +116,5 @@ export function DesktopPage() {
     return <DesktopAuth />;
   }
 
-  return <DesktopShell user={user} />;
+  return <DesktopShell user={user} onProjectChange={onProjectChange} />;
 }

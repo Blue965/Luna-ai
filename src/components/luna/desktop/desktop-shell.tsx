@@ -81,7 +81,7 @@ function groupConversations(items: ConversationSummary[]) {
   return groups.filter((group) => group.items.length > 0);
 }
 
-export function DesktopShell({ user }: { user: UserProfile }) {
+export function DesktopShell({ user, onProjectChange }: { user: UserProfile; onProjectChange: (name: string) => void }) {
   const { signOut } = useClerk();
   const storeView = useLunaStore((s) => s.view);
   const setView = useLunaStore((s) => s.setView);
@@ -239,6 +239,7 @@ export function DesktopShell({ user }: { user: UserProfile }) {
       <MissionView
         key={`${chatKey}-${user.id}`}
         desktop
+        onProjectChange={onProjectChange}
         startFresh={activeId === null}
         onConversation={handleConversation}
         onMenu={() => undefined}

@@ -264,9 +264,11 @@ export function MissionView({
   desktop = false,
   startFresh: startFreshProp = false,
   onConversation,
+  onProjectChange,
 }: {
   onMenu: () => void;
   desktop?: boolean;
+  onProjectChange?: (name: string) => void;
   startFresh?: boolean;
   onConversation?: (conversationId: string) => void;
 }) {
@@ -334,6 +336,11 @@ export function MissionView({
   const [loadingHistory, setLoadingHistory] = useState(true);
   const [studioStatus, setStudioStatus] =
     useState<StudioConnectionStatus | null>(null);
+  const activeProject = studioStatus?.connected ? studioStatus.placeName ?? "" : "";
+  useEffect(() => {
+    onProjectChange?.(activeProject);
+    return () => onProjectChange?.("");
+  }, [activeProject, onProjectChange]);
   const connectionVersion = useRef(0);
   const [studioLoading, setStudioLoading] = useState(false);
   const [studioOpen, setStudioOpen] = useState(false);

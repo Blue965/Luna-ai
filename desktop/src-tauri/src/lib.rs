@@ -122,6 +122,12 @@ async fn studio_call_tool(
 
 pub fn run() {
     tauri::Builder::default()
+        .on_page_load(|webview, payload| {
+            // Keep window controls available on sign-in redirects and failed page loads.
+            if matches!(payload.event(), tauri::webview::PageLoadEvent::Started) {
+                let _ = webview.window().set_decorations(true);
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             app_info,
             open_external_url,
