@@ -123,9 +123,18 @@ async fn studio_call_tool(
 pub fn run() {
     tauri::Builder::default()
         .on_page_load(|webview, payload| {
-            // Keep window controls available on sign-in redirects and failed page loads.
-            if matches!(payload.event(), tauri::webview::PageLoadEvent::Started) {
-                let _ = webview.window().set_decorations(true);
+            let url = payload.url();
+            let is_luna = url.origin().ascii_serialization() == "https://luna-studio-ai.vercel.app";
+            match payload.event() {
+                tauri::webview::PageLoadEvent::Started => {
+                    let _ = webview.window().set_decorations(!is_luna);
+                }
+                tauri::webview::PageLoadEvent::Finished if is_luna => {
+                    if webview.eval(include_str!("caption.js")).is_err() {
+                        let _ = webview.window().set_decorations(true);
+                    }
+                }
+                _ => {}
             }
         })
         .invoke_handler(tauri::generate_handler![

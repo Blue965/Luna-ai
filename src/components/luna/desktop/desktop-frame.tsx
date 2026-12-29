@@ -23,6 +23,11 @@ export function DesktopFrame({ children, project }: { children: ReactNode; proje
   const [maximized, setMaximized] = useState(false);
 
   useEffect(() => {
+    document.documentElement.dataset.lunaProject = project;
+    return () => { delete document.documentElement.dataset.lunaProject; };
+  }, [project]);
+
+  useEffect(() => {
     const native = currentWindow();
     if (!native) return;
     let active = true;
