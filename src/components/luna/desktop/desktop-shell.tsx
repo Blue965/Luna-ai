@@ -1,5 +1,5 @@
 import { useClerk } from "@clerk/tanstack-react-start";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Hammer,
   Loader2,
@@ -7,6 +7,7 @@ import {
   MessageSquare,
   Plus,
   RefreshCw,
+  Search,
   Settings,
   Stethoscope,
   Trash2,
@@ -51,6 +52,10 @@ function isDesktopView(view: ViewId): boolean {
   return (DESKTOP_VIEWS as string[]).includes(view);
 }
 
+function normalizeTitle(value: string) {
+  return value.trim().normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("fr");
+}
+
 function groupConversations(items: ConversationSummary[]) {
   const groups = [
     { label: "Aujourd'hui", items: [] as ConversationSummary[] },
@@ -83,6 +88,8 @@ export function DesktopShell({ user }: { user: UserProfile }) {
   const tab: ViewId = isDesktopView(storeView) ? storeView : "mission";
 
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
+  const historySearch = useRef<HTMLInputElement>(null);
+  const [search, setSearch] = useState("");
   const [historyLoading, setHistoryLoading] = useState(true);
   const [historyError, setHistoryError] = useState(false);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -133,6 +140,12 @@ export function DesktopShell({ user }: { user: UserProfile }) {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k" && historySearch.current) {
+        event.preventDefault();
+        historySearch.current.focus();
+        historySearch.current.select();
+        return;
+      }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "n") {
         event.preventDefault();
         newConversation();
@@ -186,7 +199,12 @@ export function DesktopShell({ user }: { user: UserProfile }) {
     }
   }, [signOut]);
 
-  const groups = useMemo(() => groupConversations(conversations), [conversations]);
+  const groups = useMemo(() => {
+    const query = normalizeTitle(search);
+    return groupConversations(conversations.filter((item) =>
+      normalizeTitle(item.title || "Nouvelle conversation").includes(query),
+    ));
+  }, [conversations, search]);
 
   const renderMain = () => {
     if (tab === "creations") {
@@ -287,6 +305,24 @@ export function DesktopShell({ user }: { user: UserProfile }) {
               />
             </button>
           </div>
+          {conversations.length > 0 && (
+            <label className="dt-history-search">
+              <Search size={15} aria-hidden="true" />
+              <input
+                ref={historySearch}
+                type="search"
+                aria-label="Filtrer les conversations récentes"
+                aria-keyshortcuts="Control+k Meta+k"
+                placeholder="Rechercher…"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape") setSearch("");
+                }}
+              />
+              <kbd aria-hidden="true">Ctrl K</kbd>
+            </label>
+          )}
           <div className="dt-conv-list scrollbar-thin">
             {historyLoading && conversations.length === 0 ? (
               <div className="dt-conv-empty">
@@ -306,6 +342,11 @@ export function DesktopShell({ user }: { user: UserProfile }) {
             ) : conversations.length === 0 ? (
               <div className="dt-conv-empty">
                 Tes conversations avec Luna apparaîtront ici.
+              </div>
+            ) : groups.length === 0 ? (
+              <div className="dt-conv-empty" role="status">
+                Aucun titre correspondant.
+                <button type="button" onClick={() => setSearch("")}>Effacer le filtre</button>
               </div>
             ) : (
               groups.map((group) => (

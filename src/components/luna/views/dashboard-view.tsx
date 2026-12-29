@@ -1,5 +1,5 @@
 import { apiFetch } from "@/lib/api-client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowRight,
   ArrowUp,
@@ -139,6 +139,7 @@ export function DashboardView() {
   const setCreationsSeed = useLunaStore((s) => s.setCreationsSeed);
   const [stats, setStats] = useState<UserStats | null>(null);
   const [mode, setMode] = useState<DashMode>("mission");
+  const composer = useRef<HTMLTextAreaElement>(null);
   const [draft, setDraft] = useState("");
 
   useEffect(() => {
@@ -209,10 +210,11 @@ export function DashboardView() {
         <div className="dash-composer-glow" aria-hidden="true" />
         <div className="dash-composer-head">
           <h2>Que veux-tu créer aujourd’hui&nbsp;?</h2>
-          <span>Luna garde le contrôle : chaque modification dans Studio passe par un plan validé.</span>
+          <span>Tu valides le plan avant toute modification dans Roblox Studio.</span>
         </div>
         <div className="dash-composer">
           <textarea
+            ref={composer}
             aria-label="Décris ta création"
             rows={2}
             maxLength={4000}
@@ -281,7 +283,7 @@ export function DashboardView() {
           className="dash-showcase-card"
           onClick={() => {
             setMode("thumbnail");
-            setDraft("");
+            composer.current?.focus();
           }}
         >
           <span className="dash-showcase-art aspect-video">
@@ -300,7 +302,7 @@ export function DashboardView() {
           className="dash-showcase-card"
           onClick={() => {
             setMode("ugc");
-            setDraft("");
+            composer.current?.focus();
           }}
         >
           <span className="dash-showcase-art aspect-square">

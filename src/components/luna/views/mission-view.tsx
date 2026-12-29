@@ -77,6 +77,8 @@ interface MissionEntry {
 
 const MESSAGE_MARKER_REGEX = /\[\[(PLAN|GAME|QUESTIONS):([^\]]+)\]\]/gi;
 
+const MESSAGE_LIMIT = 4000;
+
 const LAUNCHES: Array<{
   icon: React.ComponentType<{ className?: string; size?: number }>;
   tag: string;
@@ -86,27 +88,27 @@ const LAUNCHES: Array<{
   {
     icon: Sparkles,
     tag: "Créer",
-    title: "Jeu d’aventure complet, GUI, VFX, SFX, export .rbxlx",
+    title: "Créer un jeu d’aventure",
     prompt:
       "Crée un petit jeu d'aventure complet avec GUI, VFX et SFX, puis exporte-le en .rbxlx",
   },
   {
     icon: Gamepad2,
     tag: "Gameplay",
-    title: "Récompenses quotidiennes avec sauvegarde DataStore",
+    title: "Ajouter des récompenses quotidiennes",
     prompt:
       "Fais-moi un plan pour ajouter des récompenses quotidiennes avec sauvegarde DataStore",
   },
   {
     icon: Box,
     tag: "Studio",
-    title: "Arborescence du jeu ouvert dans Studio",
+    title: "Explorer mon projet",
     prompt: "Montre-moi l'arborescence de mon jeu ouvert dans Studio",
   },
   {
     icon: Bug,
     tag: "Vérifier",
-    title: "Playtest et lecture de la console",
+    title: "Tester mon jeu",
     prompt: "Lance un playtest et dis-moi si la console a des erreurs",
   },
 ];
@@ -984,7 +986,7 @@ export function MissionView({
         onConnect={() => setStudioOpen(true)}
         onReference={(path) => {
           const next = (input.trimEnd() + " " + path + " ").trimStart();
-          if (next.length > 4000) {
+          if (next.length > MESSAGE_LIMIT) {
             toast.error("Le message dépasserait 4 000 caractères.");
             return;
           }
@@ -1024,17 +1026,12 @@ export function MissionView({
               ) : entries.length === 0 ? (
                 <div className="mwx-empty">
                   <div className="mwx-orb" aria-hidden="true">
-                    <span />
                     <LunaMark className="size-8" />
                   </div>
-                  <span className="mwx-empty-badge">
-                    <Sparkles size={12} /> Agent expert · plan sécurisé
-                  </span>
-                  <h2>Que veux-tu construire aujourd’hui&nbsp;?</h2>
+                  <h2>Que veux-tu construire dans Studio&nbsp;?</h2>
                   <p>
-                    Décris une idée, un système ou un bug. Luna explore ton
-                    projet, prépare un plan vérifiable et l’exécute dans Studio
-                    avec ton accord.
+                    Pars d’une idée ou choisis une piste ci-dessous. Tu pourras
+                    relire le plan avant que Luna modifie ton jeu.
                   </p>
                   <div className="mwx-launch-grid">
                     {LAUNCHES.map((item) => (
@@ -1163,6 +1160,11 @@ export function MissionView({
           <div className="mwx-dock">
             <div className="mwx-dock-top">
               <CreditsPill credits={credits} />
+              {input.length >= MESSAGE_LIMIT - 400 && (
+                <span className="mwx-length" role="status">
+                  {MESSAGE_LIMIT - input.length} caractères restants
+                </span>
+              )}
             </div>
             <form
               className="mwx-composer"
@@ -1189,7 +1191,7 @@ export function MissionView({
                   placeholder="Décris ton idée, ton système ou ton bug…"
                   className="mwx-textarea"
                   rows={2}
-                  maxLength={4000}
+                  maxLength={MESSAGE_LIMIT}
                   aria-label="Message pour Luna"
                 />
                 <div className="mwx-composer-bar">

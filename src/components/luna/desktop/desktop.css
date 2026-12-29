@@ -265,6 +265,37 @@
   color: #fff;
 }
 
+.dt-history-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 14px 6px;
+  padding: 8px 10px;
+  color: #adbbd6;
+  background: #131927;
+  border: 1px solid #32394d;
+  border-radius: 9px;
+}
+.dt-history-search input {
+  min-width: 0;
+  width: 100%;
+  font: inherit;
+  font-size: 12px;
+  background: transparent;
+  color: var(--dt-ink);
+}
+.dt-history-search kbd {
+  flex-shrink: 0;
+  padding: 1px 4px;
+  border: 1px solid #45495d;
+  border-radius: 4px;
+  color: #b8c0d4;
+  font: 10px/1.5 ui-monospace, monospace;
+}
+.dt-history-search input::placeholder { color: #a9b3c7; }
+.dt-history-search:focus-within { outline: 2px solid #baaaff; }
+.dt-history-search input:focus { outline: none; }
+
 .dt-conv-list {
   flex: 1;
   min-height: 0;
