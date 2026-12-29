@@ -1,6 +1,6 @@
 [package]
 name = "luna-desktop"
-version = "0.4.1"
+version = "0.4.2"
 description = "Luna Desktop — application dédiée Luna AI avec pont local vers le serveur MCP de Roblox Studio"
 authors = ["Luna AI"]
 edition = "2021"

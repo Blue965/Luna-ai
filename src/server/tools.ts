@@ -1045,7 +1045,7 @@ async function toolPoserQuestions(args: Record<string, unknown>): Promise<ToolOu
 const BLENDER_DESKTOP_MISSING =
   "Luna Desktop n'est pas connecté. Ouvre Luna Desktop sur cette machine, connecte-toi à Luna, puis vérifie le panneau Blender (uvx blender-mcp + add-on Blender MCP activé sur le port 9876).";
 const BLENDER_UPDATE_REQUIRED =
-  "Cette connexion ne prend pas en charge Blender. Mets à jour Luna Desktop vers la version 0.4.1 ou plus récente, puis active l'add-on Blender MCP sur le port 9876.";
+  "Cette connexion ne prend pas en charge Blender. Mets à jour Luna Desktop vers la version 0.4.2 ou plus récente, puis active l'add-on Blender MCP sur le port 9876.";
 const BLENDER_TIMEOUT =
   "Blender n'a pas répondu dans le délai imparti. Vérifie que Blender est ouvert et que l'add-on MCP Blender est activé sur le port 9876.";
 

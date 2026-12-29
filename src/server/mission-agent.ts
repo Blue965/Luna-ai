@@ -126,7 +126,7 @@ export async function runMissionTurn(
   const blenderContext =
     connection && desktopSupportsBlender(connection.studioVersion)
       ? "Blender MCP : disponible via Luna Desktop (outils blender_* ; mutations après plan accepté, Python libre après confirmation locale)."
-      : "Blender MCP : NON connecté (les outils blender_* échoueront ; Luna Desktop 0.4.1+ avec `uvx blender-mcp` et l'add-on Blender MCP sur le port 9876 sont nécessaires).";
+      : "Blender MCP : NON connecté (les outils blender_* échoueront ; Luna Desktop 0.4.2+ avec `uvx blender-mcp` et l'add-on Blender MCP sur le port 9876 sont nécessaires).";
   const dateContext = `Date du jour : ${new Date().toLocaleDateString("fr-FR", { timeZone: "Europe/Paris" })}.`;
 
   // Rappel déterministe pour les demandes de création/modification : le

@@ -111,8 +111,8 @@ describe("Blender tool validation", () => {
 
 describe("Blender bridge helpers", () => {
   it("encodes the available engines in the desktop version string", () => {
-    expect(formatDesktopVersion(true, true)).toBe("LunaDesktop 0.4.1 (MCP) Studio Blender");
-    expect(formatDesktopVersion(false, true)).toBe("LunaDesktop 0.4.1 (MCP) Blender");
+    expect(formatDesktopVersion(true, true)).toBe("LunaDesktop 0.4.2 (MCP) Studio Blender");
+    expect(formatDesktopVersion(false, true)).toBe("LunaDesktop 0.4.2 (MCP) Blender");
     expect(desktopSupportsBlender(formatDesktopVersion(true, false))).toBe(false);
     expect(desktopSupportsBlender(formatDesktopVersion(false, true))).toBe(true);
     expect(isDesktopBridgeVersion("LunaStudio 1.2")).toBe(false);
