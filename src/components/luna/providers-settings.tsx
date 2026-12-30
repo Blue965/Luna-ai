@@ -39,6 +39,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { ModelBrandIcon } from "@/components/luna/model-brand-icon";
+import { ChatGptPlanCard } from "@/components/luna/chatgpt-plan-card";
 import { apiFetch } from "@/lib/api-client";
 import { useLunaStore } from "@/hooks/use-luna-store";
 import {
@@ -231,10 +232,12 @@ export function ProvidersSettings() {
   };
 
   return (
-    <section
-      aria-labelledby="providers-heading"
-      className="mt-5 rounded-xl border border-zinc-800 bg-zinc-925 p-5"
-    >
+    <>
+      <ChatGptPlanCard />
+      <section
+        aria-labelledby="providers-heading"
+        className="mt-5 rounded-xl border border-zinc-800 bg-zinc-925 p-5"
+      >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2
@@ -552,6 +555,7 @@ export function ProvidersSettings() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </section>
+      </section>
+    </>
   );
 }

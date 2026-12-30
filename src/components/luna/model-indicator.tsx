@@ -3,7 +3,7 @@
  * Affiche le logo de la marque et le nom du modèle actif.
  */
 import { apiFetch } from "@/lib/api-client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -27,11 +27,33 @@ import {
   byokModelLabel,
   parseByokModelId,
 } from "@/lib/ai-providers";
+import {
+  chatgptModelLabel,
+  getCachedChatGptModels,
+  parseChatGptModelId,
+  type ChatGptModelInfo,
+} from "@/lib/chatgpt-models";
+import { CHATGPT_STATUS_EVENT } from "@/lib/desktop-chatgpt";
+import { isLunaDesktop } from "@/lib/desktop-bridge";
 
 export function ModelIndicator() {
   const user = useLunaStore((s) => s.user);
   const setUser = useLunaStore((s) => s.setUser);
   const [open, setOpen] = useState(false);
+  const [chatgptModels, setChatgptModels] = useState<ChatGptModelInfo[]>([]);
+
+  useEffect(() => {
+    const load = () => {
+      setChatgptModels(isLunaDesktop() ? getCachedChatGptModels() : []);
+    };
+    load();
+    window.addEventListener(CHATGPT_STATUS_EVENT, load);
+    window.addEventListener("storage", load);
+    return () => {
+      window.removeEventListener(CHATGPT_STATUS_EVENT, load);
+      window.removeEventListener("storage", load);
+    };
+  }, []);
 
   if (!user) return null;
 
@@ -39,6 +61,7 @@ export function ModelIndicator() {
     user.preferences.builtinModel ?? DEFAULT_BUILTIN_MODEL;
   const builtin = BUILTIN_MODELS.find((model) => model.id === selectedModel);
   const byok = builtin ? null : parseByokModelId(selectedModel);
+  const chatgpt = builtin || byok ? null : parseChatGptModelId(selectedModel);
   const currentModel: { id: UserModelId; label: string; brand: ModelBrand } | null =
     builtin
       ? { id: builtin.id, label: builtin.label, brand: builtin.brand }
@@ -48,7 +71,13 @@ export function ModelIndicator() {
             label: byokModelLabel(selectedModel),
             brand: USER_PROVIDERS[byok.provider].brand,
           }
-        : null;
+        : chatgpt
+          ? {
+              id: selectedModel,
+              label: chatgptModelLabel(selectedModel, chatgptModels),
+              brand: "openai",
+            }
+          : null;
   if (!currentModel) return null;
 
   const pickBuiltin = async (id: UserModelId) => {
@@ -69,7 +98,9 @@ export function ModelIndicator() {
       setUser({ ...user, preferences });
       const label =
         BUILTIN_MODELS.find((model) => model.id === id)?.label ??
-        byokModelLabel(id);
+        (parseChatGptModelId(id)
+          ? chatgptModelLabel(id, chatgptModels)
+          : byokModelLabel(id));
       toast.success(`Modèle Luna : ${label}`);
     } catch {
       toast.error("Impossible d'enregistrer le modèle.");

@@ -1,8 +1,11 @@
 pub mod mcp;
+pub mod siwc;
 
 use serde::Serialize;
 use serde_json::Value;
+use std::path::PathBuf;
 use std::time::Duration;
+use tauri::Manager;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -64,12 +67,8 @@ fn validate_external_url(url: &str) -> Result<&str, String> {
     Ok(trimmed)
 }
 
-/// Ouvre une URL http(s) dans le navigateur système, hors de la WebView.
-/// Indispensable pour la connexion Roblox (passkeys / 2FA navigateur).
-#[tauri::command]
-fn open_external_url(url: String) -> Result<(), String> {
-    let target = validate_external_url(&url)?;
-
+/// Ouvre une URL http(s) déjà validée dans le navigateur système.
+pub(crate) fn open_url_in_browser(target: &str) -> Result<(), String> {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -99,6 +98,76 @@ fn open_external_url(url: String) -> Result<(), String> {
             .map(|_| ())
             .map_err(|error| format!("Impossible d'ouvrir le navigateur : {error}"))
     }
+}
+
+/// Ouvre une URL http(s) dans le navigateur système, hors de la WebView.
+/// Indispensable pour la connexion Roblox (passkeys / 2FA navigateur).
+#[tauri::command]
+fn open_external_url(url: String) -> Result<(), String> {
+    let target = validate_external_url(&url)?;
+    open_url_in_browser(target)
+}
+
+fn chatgpt_data_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    app.path()
+        .app_data_dir()
+        .map_err(|error| format!("Dossier de données Luna Desktop introuvable : {error}"))
+}
+
+/// Comptes ChatGPT enregistrés localement (aucun jeton n'est renvoyé).
+#[tauri::command]
+fn chatgpt_status(app: tauri::AppHandle) -> Result<siwc::ChatGptStatus, String> {
+    siwc::status(&chatgpt_data_dir(&app)?)
+}
+
+/// Lance « Continue with ChatGPT » (nouvelle inscription) ou réautorise un compte.
+#[tauri::command]
+async fn chatgpt_sign_in(
+    app: tauri::AppHandle,
+    account_key: Option<String>,
+) -> Result<siwc::SignInOutcome, String> {
+    siwc::sign_in(&chatgpt_data_dir(&app)?, account_key).await
+}
+
+#[tauri::command]
+fn chatgpt_cancel_sign_in() {
+    siwc::cancel_sign_in();
+}
+
+/// Change le compte ChatGPT actif.
+#[tauri::command]
+fn chatgpt_set_active(
+    app: tauri::AppHandle,
+    account_key: String,
+) -> Result<siwc::ChatGptStatus, String> {
+    siwc::set_active(&chatgpt_data_dir(&app)?, &account_key)
+}
+
+/// Déconnecte un compte (révocation de la session renouvelable + jetons effacés).
+#[tauri::command]
+async fn chatgpt_sign_out(
+    app: tauri::AppHandle,
+    account_key: String,
+) -> Result<siwc::ChatGptStatus, String> {
+    siwc::sign_out(&chatgpt_data_dir(&app)?, &account_key).await
+}
+
+/// Charge automatiquement les modèles inclus dans l'abonnement ChatGPT.
+#[tauri::command]
+async fn chatgpt_list_models(
+    app: tauri::AppHandle,
+    account_key: Option<String>,
+) -> Result<Vec<siwc::ChatGptModel>, String> {
+    siwc::list_models(&chatgpt_data_dir(&app)?, account_key).await
+}
+
+/// Exécute une requête Responses API avec l'abonnement ChatGPT (jetons locaux).
+#[tauri::command]
+async fn chatgpt_complete(
+    app: tauri::AppHandle,
+    request: siwc::CompletionRequest,
+) -> Result<siwc::CompletionOutcome, String> {
+    siwc::complete(&chatgpt_data_dir(&app)?, request).await
 }
 
 /// Ouvre brièvement le pont MCP de Studio, récupère la liste des outils,
@@ -158,6 +227,13 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             app_info,
             open_external_url,
+            chatgpt_status,
+            chatgpt_sign_in,
+            chatgpt_cancel_sign_in,
+            chatgpt_set_active,
+            chatgpt_sign_out,
+            chatgpt_list_models,
+            chatgpt_complete,
             studio_probe,
             studio_call_tool,
             blender_probe,

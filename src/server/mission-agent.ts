@@ -8,7 +8,11 @@
  *
  * La même boucle sert :
  *   1. au chat classique (POST /api/ai/mission) ;
- *   2. à l'exécution d'un plan accepté (POST /api/ai/mission/plan).
+ *   2. à l'exécution d'un plan accepté (POST /api/ai/mission/plan) ;
+ *   3. aux modèles « chatgpt/<slug> » de Luna Desktop, où l'inférence est
+ *      exécutée localement avec l'abonnement ChatGPT : `prepareMissionTurn` et
+ *      `advanceMissionTurn` permettent alors d'avancer étape par étape entre
+ *      deux requêtes HTTP, sans que les jetons ChatGPT touchent le serveur.
  */
 import { sqlDb as supabaseAdmin } from "@/integrations/neon/query-adapter";
 import { extractJsonObject, callLuna, type AiMessage } from "@/server/provider";
@@ -21,6 +25,8 @@ import { parseQuestionnaire, type MissionQuestionnaire } from "@/lib/mission-que
 
 const MAX_ITERATIONS = 30;
 const MAX_TOOL_RESULT_CHARS = 6000;
+const FALLBACK_REPLY =
+  "Je n'ai pas pu terminer cette demande (trop d'étapes). Reformule ou découpe-la en plusieurs messages.";
 
 /**
  * Extraction tolérante d'un appel d'outil : trouve le premier objet
@@ -103,21 +109,29 @@ export interface MissionTurnCallbacks {
   onActivity?: (activity: MissionActivity) => void;
 }
 
+/** État sérialisable d'un tour, utilisé par la boucle serveur et le mode desktop local. */
+export interface MissionTurnState {
+  userId: string;
+  conversationId: string;
+  systemPrompt: string;
+  messages: AiMessage[];
+  activity: MissionActivity[];
+  questionnaires: MissionQuestionnaire[];
+  iterations: number;
+  done: boolean;
+  reply: string;
+  provider: AiProviderId;
+  demo: boolean;
+  model?: ModelUsage;
+}
+
 /* ------------------------------------------------------------------ */
-/* Boucle principale                                                   */
+/* Préparation et avancement d'un tour                                 */
 /* ------------------------------------------------------------------ */
 
-export async function runMissionTurn(
+export async function prepareMissionTurn(
   input: MissionTurnInput,
-  callbacks: MissionTurnCallbacks = {},
-): Promise<MissionTurnOutput> {
-  const ctx: ToolContext = {
-    userId: input.userId,
-    conversationId: input.conversationId,
-  };
-  const activity: MissionActivity[] = [];
-  const questionnaires: MissionQuestionnaire[] = [];
-
+): Promise<MissionTurnState> {
   // Contexte dynamique : l'état du pont Studio est injecté à chaque tour.
   const connection = await getAliveForUser(input.userId);
   const studioContext = connection
@@ -150,20 +164,161 @@ export async function runMissionTurn(
   ].join("\n");
   const systemPrompt = getSystemPrompt("mission", skillContext, input.learning);
 
-  const messages: AiMessage[] = [
-    ...input.history,
-    {
+  return {
+    userId: input.userId,
+    conversationId: input.conversationId,
+    systemPrompt,
+    messages: [
+      ...input.history,
+      {
+        role: "user",
+        content: `${input.userMessage}\n\n[Contexte serveur] ${studioContext} ${blenderContext} ${dateContext}${questionHint ? ` ${questionHint}` : ""}${planHint ? ` ${planHint}` : ""}`,
+      },
+    ],
+    activity: [],
+    questionnaires: [],
+    iterations: 0,
+    done: false,
+    reply: "",
+    provider: "lovable",
+    demo: false,
+  };
+}
+
+export interface MissionStepResult {
+  done: boolean;
+  reply: string;
+  /** Activités créées pendant cette étape uniquement. */
+  newActivity: MissionActivity[];
+}
+
+/**
+ * Traite une réponse modèle (JSON d'outil ou texte final) et met à jour
+ * l'état du tour. Exécute l'outil demandé le cas échéant.
+ */
+export async function advanceMissionTurn(
+  state: MissionTurnState,
+  content: string,
+  callbacks: { onActivity?: (activity: MissionActivity) => void } = {},
+): Promise<MissionStepResult> {
+  const ctx: ToolContext = { userId: state.userId, conversationId: state.conversationId };
+  const iteration = state.iterations;
+  state.iterations += 1;
+  const newActivity: MissionActivity[] = [];
+
+  let parsed = extractJsonObject<{
+    action?: string;
+    outil?: string;
+    args?: Record<string, unknown>;
+    message?: string;
+    contenu?: string;
+  }>(content);
+
+  // Extraction tolérante : JSON d'outil noyé dans du texte parasite.
+  if (!parsed?.action) {
+    const balanced = extractActionJson(content);
+    if (balanced) {
+      try {
+        parsed = JSON.parse(balanced) as typeof parsed;
+      } catch {
+        parsed = null;
+      }
+    }
+  }
+
+  // Un questionnaire attend une réponse : ne rien exécuter de plus ce tour.
+  if (state.questionnaires.length > 0 && parsed?.action === "outil") {
+    state.reply =
+      "Réponds d'abord aux questions ci-dessous : je poursuis ensuite avec toi.";
+    state.done = true;
+    return { done: true, reply: state.reply, newActivity };
+  }
+
+  // Appel d'outil : exécution réelle + réinjection du résultat.
+  if (parsed?.action === "outil" && typeof parsed.outil === "string") {
+    const { outcome, activity: act } = await executeMissionTool(
+      parsed.outil,
+      parsed.args ?? {},
+      ctx,
+    );
+    state.activity.push(act);
+    newActivity.push(act);
+    callbacks.onActivity?.(act);
+    if (
+      parsed.outil === "poser_questions" &&
+      outcome.ok &&
+      outcome.data &&
+      typeof outcome.data === "object" &&
+      "questionnaire" in outcome.data
+    ) {
+      const questionnaire = parseQuestionnaire(
+        (outcome.data as { questionnaire?: unknown }).questionnaire,
+      );
+      if (questionnaire) state.questionnaires.push(questionnaire);
+    }
+    state.messages.push({
+      role: "assistant",
+      content: content.slice(0, 4000),
+    });
+    state.messages.push({
       role: "user",
-      content: `${input.userMessage}\n\n[Contexte serveur] ${studioContext} ${blenderContext} ${dateContext}${questionHint ? ` ${questionHint}` : ""}${planHint ? ` ${planHint}` : ""}`,
-    },
-  ];
+      content: `[Résultat outil ${parsed.outil}] ${JSON.stringify(outcome.data ?? { succes: outcome.ok }).slice(0, parsed.outil === "studio_lire_script" ? 40_000 : MAX_TOOL_RESULT_CHARS)}`,
+    });
+    if (state.iterations >= MAX_ITERATIONS) {
+      state.reply = FALLBACK_REPLY;
+      state.done = true;
+    }
+    return { done: state.done, reply: state.reply, newActivity };
+  }
 
-  let reply = "";
-  let provider: AiProviderId = "lovable";
-  let demo = false;
-  let model: ModelUsage | undefined;
+  // Réponse finale : enveloppe JSON historique {"action":"reponse",…}.
+  if (
+    parsed?.action === "reponse" &&
+    typeof parsed.contenu === "string" &&
+    parsed.contenu.trim()
+  ) {
+    state.reply = parsed.contenu.trim();
+    state.done = true;
+    return { done: true, reply: state.reply, newActivity };
+  }
 
-  for (let iteration = 0; iteration < MAX_ITERATIONS; iteration++) {
+  // Un appel d'outil a visiblement été tenté mais reste illisible :
+  // un rappel strict, puis la boucle repart.
+  if (content.includes('{"action"') && iteration < MAX_ITERATIONS - 1) {
+    state.messages.push(
+      { role: "assistant", content: content.slice(0, 4000) },
+      {
+        role: "user",
+        content:
+          '[SYSTÈME] Ton JSON d\'appel d\'outil était illisible. Renvoie UNIQUEMENT l\'objet JSON valide {"action":"outil","outil":"…","args":{…},"message":"…"}, sans AUCUN texte avant ou après, guillemets correctement échappés.',
+      },
+    );
+    if (state.iterations >= MAX_ITERATIONS) {
+      state.reply = FALLBACK_REPLY;
+      state.done = true;
+    }
+    return { done: state.done, reply: state.reply, newActivity };
+  }
+
+  // Protocole hybride : tout texte qui n'est pas un appel d'outil est la
+  // réponse finale en markdown, montrée telle quelle à l'utilisateur
+  // (purge des éventuels objets JSON d'outil résiduels).
+  state.reply = stripToolJson(content.trim()) || FALLBACK_REPLY;
+  state.done = true;
+  return { done: true, reply: state.reply, newActivity };
+}
+
+/* ------------------------------------------------------------------ */
+/* Boucle principale (modèles servis côté serveur)                     */
+/* ------------------------------------------------------------------ */
+
+export async function runMissionTurn(
+  input: MissionTurnInput,
+  callbacks: MissionTurnCallbacks = {},
+): Promise<MissionTurnOutput> {
+  const state = await prepareMissionTurn(input);
+
+  while (!state.done) {
     // Filtrage live : on retient le début du flux tant qu'on ne sait pas si
     // le modèle appelle un outil (JSON) ou rédige la réponse finale (markdown).
     // Seul le texte naturel est transmis en streaming au client.
@@ -191,117 +346,28 @@ export async function runMissionTurn(
       callbacks.onDelta(delta);
     };
     const aiResult = await callLuna(
-      systemPrompt,
-      messages,
+      state.systemPrompt,
+      state.messages,
       input.builtinModel,
       input.thinkingMode ?? "standard",
       callbacks.onDelta ? forwardDelta : undefined,
       { userId: input.userId },
     );
-    provider = aiResult.provider;
-    demo = aiResult.demo;
-    model = aiResult.model;
-
-    let parsed = extractJsonObject<{
-      action?: string;
-      outil?: string;
-      args?: Record<string, unknown>;
-      message?: string;
-      contenu?: string;
-    }>(aiResult.content);
-
-    // Extraction tolérante : JSON d'outil noyé dans du texte parasite.
-    if (!parsed?.action) {
-      const balanced = extractActionJson(aiResult.content);
-      if (balanced) {
-        try {
-          parsed = JSON.parse(balanced) as typeof parsed;
-        } catch {
-          parsed = null;
-        }
-      }
-    }
-
-    // Un questionnaire attend une réponse : ne rien exécuter de plus ce tour.
-    if (questionnaires.length > 0 && parsed?.action === "outil") {
-      reply = "Réponds d'abord aux questions ci-dessous : je poursuis ensuite avec toi.";
-      break;
-    }
-
-    // Appel d'outil : exécution réelle + réinjection du résultat.
-    if (parsed?.action === "outil" && typeof parsed.outil === "string") {
-      const { outcome, activity: act } = await executeMissionTool(
-        parsed.outil,
-        parsed.args ?? {},
-        ctx,
-      );
-      activity.push(act);
-      callbacks.onActivity?.(act);
-      if (
-        parsed.outil === "poser_questions" &&
-        outcome.ok &&
-        outcome.data &&
-        typeof outcome.data === "object" &&
-        "questionnaire" in outcome.data
-      ) {
-        const questionnaire = parseQuestionnaire(
-          (outcome.data as { questionnaire?: unknown }).questionnaire,
-        );
-        if (questionnaire) questionnaires.push(questionnaire);
-      }
-      messages.push({
-        role: "assistant",
-        content: aiResult.content.slice(0, 4000),
-      });
-      messages.push({
-        role: "user",
-        content: `[Résultat outil ${parsed.outil}] ${JSON.stringify(outcome.data ?? { succes: outcome.ok }).slice(0, parsed.outil === "studio_lire_script" ? 40_000 : MAX_TOOL_RESULT_CHARS)}`,
-      });
-      continue;
-    }
-
-    // Réponse finale : enveloppe JSON historique {"action":"reponse",…}.
-    if (
-      parsed?.action === "reponse" &&
-      typeof parsed.contenu === "string" &&
-      parsed.contenu.trim()
-    ) {
-      reply = parsed.contenu.trim();
-      break;
-    }
-
-    // Un appel d'outil a visiblement été tenté mais reste illisible :
-    // un rappel strict, puis la boucle repart.
-    if (aiResult.content.includes('{"action"') && iteration < MAX_ITERATIONS - 1) {
-      messages.push(
-        { role: "assistant", content: aiResult.content.slice(0, 4000) },
-        {
-          role: "user",
-          content:
-            '[SYSTÈME] Ton JSON d\'appel d\'outil était illisible. Renvoie UNIQUEMENT l\'objet JSON valide {"action":"outil","outil":"…","args":{…},"message":"…"}, sans AUCUN texte avant ou après, guillemets correctement échappés.',
-        },
-      );
-      continue;
-    }
-
-    // Protocole hybride : tout texte qui n'est pas un appel d'outil est la
-    // réponse finale en markdown, montrée telle quelle à l'utilisateur
-    // (purge des éventuels objets JSON d'outil résiduels).
-    reply = stripToolJson(aiResult.content.trim());
-    break;
+    state.provider = aiResult.provider;
+    state.demo = aiResult.demo;
+    state.model = aiResult.model;
+    await advanceMissionTurn(state, aiResult.content, { onActivity: callbacks.onActivity });
   }
 
-  if (!reply) {
-    reply =
-      "Je n'ai pas pu terminer cette demande (trop d'étapes). Reformule ou découpe-la en plusieurs messages.";
-  }
-
-  return { reply, activity, questionnaires, provider, demo, model };
+  return {
+    reply: state.reply || FALLBACK_REPLY,
+    activity: state.activity,
+    questionnaires: state.questionnaires,
+    provider: state.provider,
+    demo: state.demo,
+    model: state.model,
+  };
 }
-
-/* ------------------------------------------------------------------ */
-/* Marqueurs de plan                                                   */
-/* ------------------------------------------------------------------ */
 
 /**
  * Ajoute les marqueurs [[PLAN:id]] des plans créés pendant CE tour

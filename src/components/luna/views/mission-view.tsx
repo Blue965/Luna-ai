@@ -16,6 +16,7 @@ import {
   Bug,
   CircleAlert,
   CircleCheck,
+  ExternalLink,
   Gamepad2,
   ListChecks,
   Loader2,
@@ -28,8 +29,18 @@ import {
   Volume2,
   VolumeX,
 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { UserAvatar } from "@/components/luna/user-avatar";
 import { CreditsPill } from "@/components/luna/credits-pill";
+import { ModelBrandIcon } from "@/components/luna/model-brand-icon";
 import { useDailyCredits } from "@/hooks/use-credits";
 import { useRetryCooldown } from "@/hooks/use-retry-cooldown";
 import { MissionWorkspace } from "@/components/luna/mission-workspace";
@@ -66,7 +77,17 @@ import type {
   ModelUsage,
   StudioConnectionStatus,
 } from "@/lib/types";
-import { LUNA_LESSON_MAX_LENGTH } from "@/lib/types";
+import { DEFAULT_BUILTIN_MODEL, LUNA_LESSON_MAX_LENGTH } from "@/lib/types";
+import { isChatGptModelId } from "@/lib/chatgpt-models";
+import {
+  CHATGPT_STATUS_EVENT,
+  chatGptComplete,
+  chatGptStatus,
+  isChatGptUsageLimitError,
+  openChatGptUsage,
+  type ChatGptCompletionMessage,
+} from "@/lib/desktop-chatgpt";
+import { isLunaDesktop, normalizeDesktopError } from "@/lib/desktop-bridge";
 
 interface MissionEntry {
   id: string;
@@ -81,6 +102,53 @@ interface MissionEntry {
 const MESSAGE_MARKER_REGEX = /\[\[(PLAN|GAME|QUESTIONS):([^\]]+)\]\]/gi;
 
 const MESSAGE_LIMIT = 4000;
+
+interface LocalTurnModel {
+  id: string;
+  slug: string;
+  label: string;
+}
+
+interface LocalTurnRequest {
+  system: string;
+  messages: Array<{ role: string; content: string }>;
+  thinkingMode?: ThinkingMode;
+}
+
+interface LocalTurnResponse {
+  conversationId: string;
+  turnId: string;
+  model: LocalTurnModel;
+  request: LocalTurnRequest;
+}
+
+interface LocalStepContinue extends LocalTurnResponse {
+  type: "continue";
+  activity?: MissionActivity[];
+}
+
+interface LocalStepDone {
+  type: "done";
+  data: MissionChatResponse;
+}
+
+type LocalTurnStartInput =
+  | {
+      kind: "message";
+      message: string;
+      thinkingMode: ThinkingMode;
+      questionMode: boolean;
+      answers?: MissionAnswers;
+      conversationId?: string;
+    }
+  | {
+      kind: "plan";
+      conversationId: string;
+      planId: string;
+      action: "accept" | "refuse";
+      feedback?: string;
+      thinkingMode: ThinkingMode;
+    };
 
 const LAUNCHES: Array<{
   icon: React.ComponentType<{ className?: string; size?: number }>;
@@ -345,6 +413,9 @@ export function MissionView({
   const connectionVersion = useRef(0);
   const [studioLoading, setStudioLoading] = useState(false);
   const [studioOpen, setStudioOpen] = useState(false);
+  const [desktopRuntime, setDesktopRuntime] = useState(false);
+  const [chatgptPlanReady, setChatgptPlanReady] = useState(false);
+  const [usageLimitOpen, setUsageLimitOpen] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const scrollToEnd = useCallback((instant = false) => {
@@ -366,6 +437,44 @@ export function MissionView({
     setInput(missionSeed);
     setMissionSeed(null);
   }, [missionSeed, setMissionSeed]);
+
+  const selectedModelId = user?.preferences.builtinModel;
+  const chatgptModelSelected = Boolean(
+    selectedModelId && isChatGptModelId(selectedModelId),
+  );
+
+  useEffect(() => {
+    setDesktopRuntime(isLunaDesktop());
+  }, []);
+
+  useEffect(() => {
+    if (!desktopRuntime || !chatgptModelSelected) {
+      setChatgptPlanReady(false);
+      return;
+    }
+    let cancelled = false;
+    const check = async () => {
+      try {
+        const status = await chatGptStatus();
+        if (cancelled) return;
+        const active =
+          status?.accounts.find((account) => account.key === status.activeKey) ??
+          null;
+        setChatgptPlanReady(
+          Boolean(active?.connected && active.planEnabled),
+        );
+      } catch {
+        if (!cancelled) setChatgptPlanReady(false);
+      }
+    };
+    void check();
+    const onChange = () => void check();
+    window.addEventListener(CHATGPT_STATUS_EVENT, onChange);
+    return () => {
+      cancelled = true;
+      window.removeEventListener(CHATGPT_STATUS_EVENT, onChange);
+    };
+  }, [desktopRuntime, chatgptModelSelected, selectedModelId]);
 
   const mergePlans = useCallback(
     (plans: ActionPlanView[]) => {
@@ -660,6 +769,181 @@ export function MissionView({
     [appendTurn, notifyConversation],
   );
 
+  /* -------------------- Boucle locale ChatGPT (Luna Desktop) -------------------- */
+
+  const updateLocalActivity = useCallback((items: MissionActivity[]) => {
+    if (items.length === 0) return;
+    setLiveActivity((previous) => {
+      const events = new Map(previous.map((event) => [event.id, event]));
+      for (const item of items) events.set(item.id, { ...events.get(item.id), ...item });
+      return [...events.values()].slice(-30);
+    });
+  }, []);
+
+  /**
+   * Tour de chat dont l'inférence est faite localement avec l'abonnement
+   * ChatGPT : le serveur prépare le tour et exécute les outils, le client
+   * desktop fournit chaque réponse du modèle sans jamais envoyer ses jetons.
+   */
+  const runLocalTurn = useCallback(
+    async (
+      startInput: LocalTurnStartInput,
+      streamId: string,
+    ): Promise<MissionChatResponse> => {
+      let current: LocalTurnResponse | null = null;
+
+      const cancelCurrent = async () => {
+        if (!current) return;
+        const { conversationId, turnId } = current;
+        current = null;
+        try {
+          const response = await apiFetch("/api/ai/mission/local/cancel", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ conversationId, turnId }),
+          });
+          applyFromResponse(response);
+        } catch {
+          /* Remboursement best-effort : l'erreur d'origine reste affichée. */
+        }
+      };
+
+      try {
+        const startResponse = await apiFetch("/api/ai/mission/local/start", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(startInput),
+        });
+        applyFromResponse(startResponse);
+        if (!startResponse.ok) {
+          const data = (await startResponse.json().catch(() => null)) as {
+            error?: string;
+          } | null;
+          throw new Error(
+            data?.error ?? "Le chat avec ton abonnement ChatGPT n'a pas pu démarrer.",
+          );
+        }
+        const started = (await startResponse.json()) as LocalTurnResponse;
+        current = started;
+        conversationIdRef.current = started.conversationId;
+        if (mounted.current)
+          useLunaStore.setState({ missionId: started.conversationId });
+        notifyConversation(started.conversationId);
+
+        for (let guard = 0; guard < 40 && current; guard++) {
+          const turn = current;
+          const messages = turn.request.messages.flatMap<
+            ChatGptCompletionMessage
+          >((message) =>
+            message.role === "user" || message.role === "assistant"
+              ? [{ role: message.role, content: message.content }]
+              : [],
+          );
+          const completion = await chatGptComplete({
+            model: turn.model.slug,
+            system: turn.request.system,
+            messages,
+            thinkingMode: turn.request.thinkingMode,
+          });
+          const stepResponse = await apiFetch("/api/ai/mission/local/step", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              conversationId: turn.conversationId,
+              turnId: turn.turnId,
+              content: completion.content,
+              servedModel: completion.servedModel ?? undefined,
+            }),
+          });
+          applyFromResponse(stepResponse);
+          const stepData = (await stepResponse.json().catch(() => null)) as
+            | LocalStepContinue
+            | LocalStepDone
+            | { error?: string }
+            | null;
+          if (!stepResponse.ok) {
+            throw new Error(
+              (stepData as { error?: string } | null)?.error ??
+                "Luna n'a pas pu poursuivre ce tour.",
+            );
+          }
+          if (stepData && "type" in stepData && stepData.type === "done") {
+            current = null;
+            appendTurn(stepData.data, streamId);
+            return stepData.data;
+          }
+          if (stepData && "type" in stepData && stepData.type === "continue") {
+            current = stepData;
+            if (stepData.activity?.length) {
+              updateLocalActivity(stepData.activity);
+            }
+            if (stepData.conversationId) {
+              conversationIdRef.current = stepData.conversationId;
+              notifyConversation(stepData.conversationId);
+            }
+            continue;
+          }
+          throw new Error("Réponse locale invalide du serveur Luna.");
+        }
+        throw new Error(
+          "Trop d'étapes pour ce tour Luna. Reformule ou découpe ta demande.",
+        );
+      } catch (error) {
+        await cancelCurrent();
+        throw error instanceof Error
+          ? error
+          : new Error(normalizeDesktopError(error));
+      }
+    },
+    [
+      appendTurn,
+      applyFromResponse,
+      notifyConversation,
+      updateLocalActivity,
+    ],
+  );
+
+  const localModelRequested = useCallback(() => {
+    const model = useLunaStore.getState().user?.preferences.builtinModel;
+    return Boolean(isLunaDesktop() && model && isChatGptModelId(model));
+  }, []);
+
+  const reportTurnFailure = useCallback((error: unknown, fallback: string) => {
+    const message =
+      error instanceof Error && error.message
+        ? error.message
+        : normalizeDesktopError(error);
+    if (isChatGptUsageLimitError(message)) {
+      setUsageLimitOpen(true);
+      return;
+    }
+    toast.error(message || fallback);
+  }, []);
+
+  const switchToLunaCredits = useCallback(async () => {
+    const current = useLunaStore.getState().user;
+    if (!current) return;
+    const preferences = {
+      ...current.preferences,
+      builtinModel: DEFAULT_BUILTIN_MODEL,
+    };
+    try {
+      const response = await apiFetch("/api/user/preferences", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(preferences),
+      });
+      if (!response.ok) {
+        toast.error("Impossible de changer de modèle pour le moment.");
+        return;
+      }
+      useLunaStore.getState().setUser({ ...current, preferences });
+      toast.success("Modèle Luna par défaut réactivé.");
+    } catch {
+      toast.error("Impossible de changer de modèle pour le moment.");
+    }
+  }, []);
+
   /* -------------------- Envoi d'un message -------------------- */
 
   const send = useCallback(
@@ -681,8 +965,24 @@ export function MissionView({
       scrollToEnd();
       let responded = false;
       const wireMessage = displayUserContent(message);
+      const local = localModelRequested();
 
       try {
+        if (local) {
+          await runLocalTurn(
+            {
+              kind: "message",
+              message: wireMessage,
+              thinkingMode,
+              questionMode,
+              answers: options?.answers,
+              conversationId: conversationIdRef.current ?? undefined,
+            },
+            streamId,
+          );
+          responded = true;
+          return;
+        }
         const response = await apiFetch("/api/ai/mission", {
           method: "POST",
           headers: {
@@ -712,7 +1012,13 @@ export function MissionView({
         await consumeTurn(response, streamId);
       } catch (error) {
         startCooldown();
-        if (responded) {
+        if (local) {
+          reportTurnFailure(error, "Luna n'a pas répondu. Réessaie.");
+          setEntries((prev) =>
+            prev.filter((e) => e.id !== localId && e.id !== streamId),
+          );
+          setInput(displayUserContent(message));
+        } else if (responded) {
           toast.error(
             error instanceof Error && error.message
               ? error.message
@@ -738,8 +1044,11 @@ export function MissionView({
       consumeTurn,
       coolingDown,
       loadingHistory,
+      localModelRequested,
       pollPlans,
       questionMode,
+      reportTurnFailure,
+      runLocalTurn,
       scrollToEnd,
       startCooldown,
       thinkingMode,
@@ -765,34 +1074,49 @@ export function MissionView({
       );
       activitySinceRef.current = new Date().toISOString();
       const streamId = `a-${Date.now()}-stream`;
+      const local = localModelRequested();
 
       void pollPlans();
       scrollToEnd();
 
       try {
-        const response = await apiFetch("/api/ai/mission/plan", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Accept: "text/event-stream",
-          },
-          body: JSON.stringify({
-            conversationId,
-            planId,
-            action: "accept",
-            thinkingMode,
-          }),
-        });
-        applyFromResponse(response);
-        if (!response.ok) {
-          const data = (await response.json().catch(() => null)) as {
-            error?: string;
-          } | null;
-          toast.error(data?.error ?? "L'exécution du plan a échoué.");
-          startCooldown();
-          return;
+        let data: MissionChatResponse;
+        if (local) {
+          data = await runLocalTurn(
+            {
+              kind: "plan",
+              conversationId,
+              planId,
+              action: "accept",
+              thinkingMode,
+            },
+            streamId,
+          );
+        } else {
+          const response = await apiFetch("/api/ai/mission/plan", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Accept: "text/event-stream",
+            },
+            body: JSON.stringify({
+              conversationId,
+              planId,
+              action: "accept",
+              thinkingMode,
+            }),
+          });
+          applyFromResponse(response);
+          if (!response.ok) {
+            const data = (await response.json().catch(() => null)) as {
+              error?: string;
+            } | null;
+            toast.error(data?.error ?? "L'exécution du plan a échoué.");
+            startCooldown();
+            return;
+          }
+          data = await consumeTurn(response, streamId);
         }
-        const data = await consumeTurn(response, streamId);
         if (
           data.plans.find((plan) => plan.id === planId)?.status === "completed"
         )
@@ -800,11 +1124,18 @@ export function MissionView({
         else toast.info("Exécution interrompue : vérifie les étapes du plan.");
       } catch (error) {
         startCooldown();
-        toast.error(
-          error instanceof Error && error.message
-            ? error.message
-            : "Erreur réseau pendant l'exécution du plan.",
-        );
+        if (local) {
+          reportTurnFailure(
+            error,
+            "Erreur réseau pendant l'exécution du plan.",
+          );
+        } else {
+          toast.error(
+            error instanceof Error && error.message
+              ? error.message
+              : "Erreur réseau pendant l'exécution du plan.",
+          );
+        }
         setEntries((prev) => prev.filter((e) => e.id !== streamId));
       } finally {
         setBusy(false);
@@ -817,7 +1148,10 @@ export function MissionView({
       busy,
       consumeTurn,
       coolingDown,
+      localModelRequested,
       pollPlans,
+      reportTurnFailure,
+      runLocalTurn,
       scrollToEnd,
       startCooldown,
       thinkingMode,
@@ -832,7 +1166,22 @@ export function MissionView({
 
       setBusy(true);
       const streamId = `a-${Date.now()}-stream`;
+      const local = localModelRequested();
       try {
+        if (local) {
+          await runLocalTurn(
+            {
+              kind: "plan",
+              conversationId,
+              planId,
+              action: "refuse",
+              feedback: feedback || undefined,
+              thinkingMode,
+            },
+            streamId,
+          );
+          return;
+        }
         const response = await apiFetch("/api/ai/mission/plan", {
           method: "POST",
           headers: {
@@ -859,11 +1208,15 @@ export function MissionView({
         await consumeTurn(response, streamId);
       } catch (error) {
         startCooldown();
-        toast.error(
-          error instanceof Error && error.message
-            ? error.message
-            : "Erreur réseau. Réessaie.",
-        );
+        if (local) {
+          reportTurnFailure(error, "Erreur réseau. Réessaie.");
+        } else {
+          toast.error(
+            error instanceof Error && error.message
+              ? error.message
+              : "Erreur réseau. Réessaie.",
+          );
+        }
         setEntries((prev) => prev.filter((e) => e.id !== streamId));
       } finally {
         setBusy(false);
@@ -875,6 +1228,9 @@ export function MissionView({
       busy,
       consumeTurn,
       coolingDown,
+      localModelRequested,
+      reportTurnFailure,
+      runLocalTurn,
       scrollToEnd,
       startCooldown,
       thinkingMode,
@@ -1170,6 +1526,19 @@ export function MissionView({
           <div className="mwx-dock">
             <div className="mwx-dock-top">
               <CreditsPill credits={credits} />
+              {chatgptPlanReady && chatgptModelSelected ? (
+                <span className="mwx-chatgpt-usage">
+                  <ModelBrandIcon brand="openai" size={14} />
+                  <span>Using ChatGPT plan</span>
+                  <button
+                    type="button"
+                    onClick={() => void openChatGptUsage()}
+                    className="mwx-chatgpt-manage"
+                  >
+                    Manage usage
+                  </button>
+                </span>
+              ) : null}
               {input.length >= MESSAGE_LIMIT - 400 && (
                 <span className="mwx-length" role="status">
                   {MESSAGE_LIMIT - input.length} caractères restants
@@ -1326,6 +1695,47 @@ export function MissionView({
         onRegenerate={() => void studioAction("regenerate")}
         onDisconnect={() => void studioAction("disconnect")}
       />
+      <Dialog open={usageLimitOpen} onOpenChange={setUsageLimitOpen}>
+        <DialogContent className="border-zinc-800 bg-zinc-950 sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-[16px] text-zinc-50">
+              <ModelBrandIcon brand="openai" size={22} />
+              Limite d&apos;utilisation ChatGPT atteinte
+            </DialogTitle>
+            <DialogDescription className="text-[12.5px] leading-relaxed text-zinc-400">
+              Ton abonnement ChatGPT a atteint sa limite d&apos;utilisation pour
+              le moment. Aucun crédit Luna n&apos;a été dépensé pour cette
+              tentative. Tu peux suivre ton utilisation ou attendre le
+              rétablissement de ton quota, ou continuer avec les crédits Luna et
+              un autre modèle.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="flex-col gap-2 sm:flex-col">
+            <Button
+              type="button"
+              onClick={() => {
+                setUsageLimitOpen(false);
+                void openChatGptUsage();
+              }}
+              className="w-full bg-violet-600 text-white hover:bg-violet-500"
+            >
+              <ExternalLink className="mr-1.5 h-4 w-4" aria-hidden="true" />
+              Manage usage
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setUsageLimitOpen(false);
+                void switchToLunaCredits();
+              }}
+              className="w-full border-zinc-700 text-zinc-300 hover:bg-zinc-800 hover:text-zinc-100"
+            >
+              Continuer avec les crédits Luna
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

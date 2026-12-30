@@ -43,6 +43,9 @@ import { Route as ApiAuthRobloxCallbackRouteImport } from './routes/api/auth/rob
 import { Route as ApiAuthRobloxDesktopHandoffRouteImport } from './routes/api/auth/roblox/desktop-handoff'
 import { Route as ApiAuthRobloxStartRouteImport } from './routes/api/auth/roblox/start'
 import { Route as ApiAuthRobloxTicketRouteImport } from './routes/api/auth/roblox/ticket'
+import { Route as ApiAiMissionLocalCancelRouteImport } from './routes/api/ai/mission/local/cancel'
+import { Route as ApiAiMissionLocalStartRouteImport } from './routes/api/ai/mission/local/start'
+import { Route as ApiAiMissionLocalStepRouteImport } from './routes/api/ai/mission/local/step'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -215,6 +218,21 @@ const ApiAuthRobloxTicketRoute = ApiAuthRobloxTicketRouteImport.update({
   path: '/api/auth/roblox/ticket',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiAiMissionLocalCancelRoute = ApiAiMissionLocalCancelRouteImport.update({
+  id: '/api/ai/mission/local/cancel',
+  path: '/api/ai/mission/local/cancel',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiAiMissionLocalStartRoute = ApiAiMissionLocalStartRouteImport.update({
+  id: '/api/ai/mission/local/start',
+  path: '/api/ai/mission/local/start',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiAiMissionLocalStepRoute = ApiAiMissionLocalStepRouteImport.update({
+  id: '/api/ai/mission/local/step',
+  path: '/api/ai/mission/local/step',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -251,6 +269,9 @@ export interface FileRoutesByFullPath {
   '/api/auth/roblox/start': typeof ApiAuthRobloxStartRoute
   '/api/auth/roblox/ticket': typeof ApiAuthRobloxTicketRoute
   '/api/ai/mission/': typeof ApiAiMissionIndexRoute
+  '/api/ai/mission/local/cancel': typeof ApiAiMissionLocalCancelRoute
+  '/api/ai/mission/local/start': typeof ApiAiMissionLocalStartRoute
+  '/api/ai/mission/local/step': typeof ApiAiMissionLocalStepRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -287,6 +308,9 @@ export interface FileRoutesByTo {
   '/api/auth/roblox/start': typeof ApiAuthRobloxStartRoute
   '/api/auth/roblox/ticket': typeof ApiAuthRobloxTicketRoute
   '/api/ai/mission': typeof ApiAiMissionIndexRoute
+  '/api/ai/mission/local/cancel': typeof ApiAiMissionLocalCancelRoute
+  '/api/ai/mission/local/start': typeof ApiAiMissionLocalStartRoute
+  '/api/ai/mission/local/step': typeof ApiAiMissionLocalStepRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -324,6 +348,9 @@ export interface FileRoutesById {
   '/api/auth/roblox/start': typeof ApiAuthRobloxStartRoute
   '/api/auth/roblox/ticket': typeof ApiAuthRobloxTicketRoute
   '/api/ai/mission/': typeof ApiAiMissionIndexRoute
+  '/api/ai/mission/local/cancel': typeof ApiAiMissionLocalCancelRoute
+  '/api/ai/mission/local/start': typeof ApiAiMissionLocalStartRoute
+  '/api/ai/mission/local/step': typeof ApiAiMissionLocalStepRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -362,6 +389,9 @@ export interface FileRouteTypes {
     | '/api/auth/roblox/start'
     | '/api/auth/roblox/ticket'
     | '/api/ai/mission/'
+    | '/api/ai/mission/local/cancel'
+    | '/api/ai/mission/local/start'
+    | '/api/ai/mission/local/step'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -398,6 +428,9 @@ export interface FileRouteTypes {
     | '/api/auth/roblox/start'
     | '/api/auth/roblox/ticket'
     | '/api/ai/mission'
+    | '/api/ai/mission/local/cancel'
+    | '/api/ai/mission/local/start'
+    | '/api/ai/mission/local/step'
   id:
     | '__root__'
     | '/'
@@ -434,6 +467,9 @@ export interface FileRouteTypes {
     | '/api/auth/roblox/start'
     | '/api/auth/roblox/ticket'
     | '/api/ai/mission/'
+    | '/api/ai/mission/local/cancel'
+    | '/api/ai/mission/local/start'
+    | '/api/ai/mission/local/step'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -471,6 +507,9 @@ export interface RootRouteChildren {
   ApiAuthRobloxStartRoute: typeof ApiAuthRobloxStartRoute
   ApiAuthRobloxTicketRoute: typeof ApiAuthRobloxTicketRoute
   ApiAiMissionIndexRoute: typeof ApiAiMissionIndexRoute
+  ApiAiMissionLocalCancelRoute: typeof ApiAiMissionLocalCancelRoute
+  ApiAiMissionLocalStartRoute: typeof ApiAiMissionLocalStartRoute
+  ApiAiMissionLocalStepRoute: typeof ApiAiMissionLocalStepRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -713,6 +752,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAuthRobloxTicketRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/ai/mission/local/cancel': {
+      id: '/api/ai/mission/local/cancel'
+      path: '/api/ai/mission/local/cancel'
+      fullPath: '/api/ai/mission/local/cancel'
+      preLoaderRoute: typeof ApiAiMissionLocalCancelRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/ai/mission/local/start': {
+      id: '/api/ai/mission/local/start'
+      path: '/api/ai/mission/local/start'
+      fullPath: '/api/ai/mission/local/start'
+      preLoaderRoute: typeof ApiAiMissionLocalStartRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/ai/mission/local/step': {
+      id: '/api/ai/mission/local/step'
+      path: '/api/ai/mission/local/step'
+      fullPath: '/api/ai/mission/local/step'
+      preLoaderRoute: typeof ApiAiMissionLocalStepRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -751,6 +811,9 @@ const rootRouteChildren: RootRouteChildren = {
   ApiAuthRobloxStartRoute: ApiAuthRobloxStartRoute,
   ApiAuthRobloxTicketRoute: ApiAuthRobloxTicketRoute,
   ApiAiMissionIndexRoute: ApiAiMissionIndexRoute,
+  ApiAiMissionLocalCancelRoute: ApiAiMissionLocalCancelRoute,
+  ApiAiMissionLocalStartRoute: ApiAiMissionLocalStartRoute,
+  ApiAiMissionLocalStepRoute: ApiAiMissionLocalStepRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

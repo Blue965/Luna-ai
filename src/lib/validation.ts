@@ -131,6 +131,32 @@ export const missionPlanActionSchema = z.object({
 });
 export type MissionPlanActionInput = z.infer<typeof missionPlanActionSchema>;
 
+/**
+ * Chat Luna local (Luna Desktop + abonnement ChatGPT) : le serveur prépare le
+ * tour et exécute les outils, mais l'inférence est faite par le client desktop
+ * avec les jetons ChatGPT stockés localement.
+ */
+export const missionLocalStartSchema = z.discriminatedUnion("kind", [
+  missionSchema.extend({ kind: z.literal("message") }),
+  missionPlanActionSchema.extend({ kind: z.literal("plan") }),
+]);
+export type MissionLocalStartInput = z.infer<typeof missionLocalStartSchema>;
+
+export const missionLocalStepSchema = z.object({
+  conversationId: z.string().uuid(),
+  turnId: z.string().uuid(),
+  content: z.string().max(400_000),
+  servedModel: z.string().max(160).optional(),
+});
+export type MissionLocalStepInput = z.infer<typeof missionLocalStepSchema>;
+
+/** Abandon côté client d'un tour local (inférence impossible, réseau coupé). */
+export const missionLocalCancelSchema = z.object({
+  conversationId: z.string().uuid(),
+  turnId: z.string().uuid(),
+});
+export type MissionLocalCancelInput = z.infer<typeof missionLocalCancelSchema>;
+
 export const studioConnectionActionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.enum(["regenerate", "disconnect", "hierarchy"]) }),
   z.object({ action: z.literal("script"), chemin: studioPathSchema }),

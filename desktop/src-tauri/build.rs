@@ -4,6 +4,13 @@ fn main() {
             tauri_build::AppManifest::new().commands(&[
                 "app_info",
                 "open_external_url",
+                "chatgpt_status",
+                "chatgpt_sign_in",
+                "chatgpt_cancel_sign_in",
+                "chatgpt_set_active",
+                "chatgpt_sign_out",
+                "chatgpt_list_models",
+                "chatgpt_complete",
                 "studio_probe",
                 "studio_call_tool",
                 "blender_probe",

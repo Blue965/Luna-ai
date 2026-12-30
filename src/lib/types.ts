@@ -4,6 +4,7 @@
  */
 import type { DailyCredits } from "./credits";
 import { parseByokModelId, type ByokModelId } from "./ai-providers";
+import { parseChatGptModelId, type ChatGptModelId } from "./chatgpt-models";
 
 export type AssistantType = "atelier" | "clinique" | "gameplay" | "mission";
 
@@ -535,19 +536,25 @@ export function normalizeBuiltinModelId(
   ];
 }
 
-/** Modèle sélectionnable : modèle intégré (catalogue) ou modèle personnel BYOK. */
-export type UserModelId = BuiltinModelId | ByokModelId;
+/**
+ * Modèle sélectionnable : modèle intégré (catalogue), modèle personnel BYOK
+ * ou modèle de l'abonnement ChatGPT (`chatgpt/<slug>`).
+ */
+export type UserModelId = BuiltinModelId | ByokModelId | ChatGptModelId;
 
 /**
  * Valide un modèle enregistré dans les préférences : modèle intégré (avec
- * migration des anciens IDs) ou modèle `byok/<fournisseur>/<modèle>`.
+ * migration des anciens IDs), modèle `byok/<fournisseur>/<modèle>` ou modèle
+ * `chatgpt/<slug>` de l'abonnement ChatGPT (Luna Desktop).
  * La présence réelle de la clé du fournisseur est vérifiée côté serveur.
  */
 export function normalizeUserModelId(value: unknown): UserModelId | undefined {
   const builtin = normalizeBuiltinModelId(value);
   if (builtin) return builtin;
   if (typeof value !== "string") return undefined;
-  return parseByokModelId(value) ? (value as ByokModelId) : undefined;
+  if (parseByokModelId(value)) return value as ByokModelId;
+  if (parseChatGptModelId(value)) return value as ChatGptModelId;
+  return undefined;
 }
 
 /** Modèles « Auto » : c'est la passerelle qui choisit le modèle final. */
@@ -632,7 +639,7 @@ export interface UserPreferences {
   defaultFocus: ScriptFocus;
   detailLevel: "concis" | "detaille";
   reduceMotion: boolean;
-  /** Modèle Luna choisi : modèle intégré ou modèle `byok/…` d'un fournisseur personnel. */
+  /** Modèle Luna choisi : modèle intégré, `byok/…` ou `chatgpt/…` (abonnement ChatGPT). */
   builtinModel?: UserModelId;
   /** Consignes personnelles et retours utilisés pour personnaliser les réponses. */
   lunaLearning?: LunaLearning;

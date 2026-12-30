@@ -36,11 +36,49 @@ native et la relie aux serveurs **MCP locaux de Roblox Studio et de Blender**.
 - l'ancien plugin Lua `LunaStudio.lua` a été retiré : Luna Desktop est le
   seul transport accepté pour piloter Roblox Studio et Blender ;
 - aucune clé API ni secret n'est embarqué dans l'application ; l'IA et les
-  modèles restent côté serveur Luna ;
+  modèles restent côté serveur Luna, sauf les modèles de l'abonnement ChatGPT
+  décrits ci-dessous dont l'inférence est faite localement ;
 - l'origine distante autorisée par l'ACL Tauri est uniquement
   `https://luna-studio-ai.vercel.app/*`, avec les commandes locales
-  `app_info`, `studio_probe`, `studio_call_tool`, `blender_probe` et
-  `blender_call_tool`.
+  `app_info`, `studio_probe`, `studio_call_tool`, `blender_probe`,
+  `blender_call_tool` et les commandes `chatgpt_*`.
+
+## Sign in with ChatGPT (sans clé API)
+
+Dans **Paramètres → Fournisseurs IA**, la carte « Utiliser ton abonnement
+ChatGPT » permet de connecter un compte ChatGPT (ChatGPT Plus/Pro ou crédits
+ChatGPT) sans clé API :
+
+- bouton **Continue with ChatGPT** : ouvre le navigateur système vers
+  l'autorisation OpenAI avec PKCE S256, `state` et `nonce` à usage unique, puis
+  reçoit le retour sur une boucle locale `127.0.0.1` (`/auth/callback`) ;
+- l'identité est vérifiée localement avec les clés JWKS RS256 d'OpenAI
+  (`issuer` et `nonce` contrôlés) ;
+- les jetons (accès, rafraîchissement, identité) sont stockés uniquement dans
+  le dossier de données de l'application (`chatgpt-auth.json`, permissions
+  restreintes), jamais dans le navigateur ni envoyés au serveur Luna ;
+- les modèles éligibles de l'abonnement sont chargés via `GET /v1/models`
+  (`visibility: "list"`) et apparaissent dans la palette sous « Mon abonnement
+  ChatGPT » (`chatgpt/<slug>`) ;
+- les requêtes sont envoyées localement à `POST /v1/responses` avec
+  `store: false` et `stream: true` ; le serveur Luna ne reçoit que l'état du
+  tour et le texte produit pour exécuter les outils et gérer les crédits ;
+- l'usage de l'abonnement se suit sur
+  <https://chatgpt.com/settings/usage> (**Manage usage**). En cas de limite
+  d'usage, Luna propose **Manage usage** en action principale et de continuer
+  avec les crédits Luna en option secondaire ;
+- plusieurs comptes peuvent être enregistrés ; un compte actif peut être
+  changé, reconnecté ou déconnecté (révocation du jeton de rafraîchissement).
+
+Cette intégration ne fonctionne que dans Luna Desktop et pour le chat Luna.
+Les autres assistants (Atelier, Clinique, Gameplay) affichent une erreur claire
+si un modèle `chatgpt/…` est sélectionné ; la version web et BYOK restent
+disponibles comme avant.
+
+## Licence
+
+Luna et Luna Desktop sont distribués sous licence MIT : voir
+[`LICENSE`](../LICENSE) à la racine du dépôt.
 
 La connexion au compte se fait directement dans l'écran d'accueil de Luna
 Desktop : bouton Roblox ou formulaire Clerk intégré. La session est ensuite
@@ -126,18 +164,22 @@ desktop/
 ├── ui/                     # écran HTML local de secours (Tauri frontendDist)
 ├── src-tauri/
 │   ├── Cargo.toml
-│   ├── build.rs            # manifeste ACL app_info / studio_* / blender_*
+│   ├── build.rs            # manifeste ACL app_info / studio_* / blender_* / chatgpt_*
 │   ├── tauri.conf.json     # fenêtre Tauri pointant vers /desktop
 │   ├── capabilities/default.json # origine Luna distante + permissions
 │   ├── examples/probe.rs   # test CLI des ponts MCP (studio | blender)
 │   └── src/
 │       ├── main.rs
-│       ├── lib.rs          # commandes Tauri studio_* / blender_* / app_info
-│       └── mcp.rs          # client MCP stdio persistant Studio + Blender
+│       ├── lib.rs          # commandes Tauri studio_* / blender_* / app_info / chatgpt_*
+│       ├── mcp.rs          # client MCP stdio persistant Studio + Blender
+│       └── siwc.rs         # Sign in with ChatGPT : OAuth local, jetons, modèles, Responses API
 │
 src/lib/desktop-bridge.ts               # détection Tauri + invoke côté site
+src/lib/desktop-chatgpt.ts              # appels Tauri Sign in with ChatGPT
+src/lib/chatgpt-models.ts               # identifiants chatgpt/<slug> et cache catalogue
 src/lib/desktop-studio-bridge.ts        # pont polling/commandes/confirmations Luau + Python
 src/lib/blender-rules.ts                # outils MCP Blender interdits au détournement
 src/lib/blender-tool-validation.ts      # schémas Zod Blender
+src/components/luna/chatgpt-plan-card.tsx # carte de connexion ChatGPT + modale d'accueil
 src/components/luna/desktop-studio-widget.tsx # widget MCP Studio + Blender (Tauri only)
 ```

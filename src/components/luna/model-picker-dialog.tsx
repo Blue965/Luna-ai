@@ -4,7 +4,13 @@
  * enregistrée sur le compte.
  */
 import { useEffect, useState } from "react";
-import { Check, Command as CommandIcon, KeyRound, Sparkles } from "lucide-react";
+import {
+  Check,
+  Command as CommandIcon,
+  KeyRound,
+  Loader2,
+  Sparkles,
+} from "lucide-react";
 import {
   Command,
   CommandEmpty,
@@ -37,6 +43,17 @@ import {
   providerModelsFor,
   type UserProviderPublic,
 } from "@/lib/ai-providers";
+import {
+  chatgptModelId,
+  getCachedChatGptModels,
+  setCachedChatGptModels,
+  type ChatGptModelInfo,
+} from "@/lib/chatgpt-models";
+import {
+  chatGptListModels,
+  chatGptStatus,
+} from "@/lib/desktop-chatgpt";
+import { isLunaDesktop } from "@/lib/desktop-bridge";
 
 export interface ModelPickerDialogProps {
   open: boolean;
@@ -78,6 +95,8 @@ export function ModelPickerDialog({
     (state) => state.config?.modelAvailability,
   );
   const [providers, setProviders] = useState<UserProviderPublic[]>([]);
+  const [chatgptModels, setChatgptModels] = useState<ChatGptModelInfo[]>([]);
+  const [chatgptLoading, setChatgptLoading] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -92,6 +111,41 @@ export function ModelPickerDialog({
         if (!cancelled) setProviders(data?.providers ?? []);
       } catch {
         /* Liste facultative : les modèles intégrés restent disponibles. */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    if (!isLunaDesktop()) {
+      setChatgptModels([]);
+      return;
+    }
+    let cancelled = false;
+    setChatgptModels(getCachedChatGptModels());
+    setChatgptLoading(true);
+    void (async () => {
+      try {
+        const status = await chatGptStatus();
+        if (cancelled) return;
+        const active =
+          status?.accounts.find((account) => account.key === status.activeKey) ??
+          null;
+        if (active?.connected && active.planEnabled) {
+          const list = await chatGptListModels(active.key);
+          if (cancelled) return;
+          setChatgptModels(setCachedChatGptModels(list));
+        } else {
+          setChatgptModels([]);
+          setCachedChatGptModels([]);
+        }
+      } catch {
+        /* Catalogue en cache conservé si le compte est momentanément hors ligne. */
+      } finally {
+        if (!cancelled) setChatgptLoading(false);
       }
     })();
     return () => {
@@ -124,7 +178,10 @@ export function ModelPickerDialog({
             </span>
             Palette de modèles IA
             <span className="ml-auto rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 font-mono text-[10px] font-normal text-zinc-500">
-              {BUILTIN_MODELS.length + providerModels.length} modèles
+              {BUILTIN_MODELS.length +
+                providerModels.length +
+                chatgptModels.length}{" "}
+              modèles
             </span>
           </DialogTitle>
           <DialogDescription className="text-[12px] leading-relaxed text-zinc-500">
@@ -146,6 +203,75 @@ export function ModelPickerDialog({
             <CommandEmpty className="py-10 text-center text-[12.5px] text-zinc-500">
               Aucun modèle ne correspond à cette recherche.
             </CommandEmpty>
+            {chatgptLoading ? (
+              <div className="flex items-center gap-2 px-2.5 py-2 text-[11.5px] text-zinc-500">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                Chargement des modèles de ton abonnement ChatGPT…
+              </div>
+            ) : null}
+            {chatgptModels.length > 0 ? (
+              <CommandGroup
+                heading={
+                  <span className="flex items-center gap-1.5">
+                    <ModelBrandIcon brand="openai" size={16} />
+                    Mon abonnement ChatGPT
+                  </span>
+                }
+                className="mb-1 [&_[cmdk-group-heading]]:flex [&_[cmdk-group-heading]]:items-center [&_[cmdk-group-heading]]:gap-1.5 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:font-mono [&_[cmdk-group-heading]]:text-[10px] [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-[0.16em] [&_[cmdk-group-heading]]:text-emerald-400/80"
+              >
+                {chatgptModels.map((model) => {
+                  const id = chatgptModelId(model.slug);
+                  const active = builtinModel === id;
+                  const routeSummary =
+                    "via ton abonnement ChatGPT · jetons conservés dans Luna Desktop";
+                  const details = `${model.label} (${id}) · ${routeSummary}`;
+                  return (
+                    <CommandItem
+                      key={id}
+                      value={`${id} ${model.label} chatgpt openai abonnement`}
+                      title={details}
+                      onSelect={() => {
+                        onPickBuiltin(id);
+                        onOpenChange(false);
+                      }}
+                      className={cn(
+                        "group flex cursor-pointer items-center !gap-3 !rounded-xl !px-2.5 !py-2.5 text-left outline-none transition-colors",
+                        "data-[selected=true]:!bg-emerald-500/10 data-[selected=true]:!text-zinc-100",
+                        active &&
+                          "bg-emerald-500/[0.08] ring-1 ring-inset ring-emerald-400/25",
+                      )}
+                    >
+                      <ModelBrandIcon brand="openai" size={34} />
+                      <span className="min-w-0 flex-1">
+                        <span className="flex min-w-0 items-center gap-1.5">
+                          <span className="truncate text-[13px] font-medium text-zinc-100">
+                            {model.label}
+                          </span>
+                          <span className="shrink-0 rounded-full border border-emerald-400/20 bg-emerald-500/10 px-1.5 py-px text-[9.5px] font-medium text-emerald-300">
+                            Abonnement
+                          </span>
+                          {active ? (
+                            <Check
+                              className="ml-1 h-3 w-3 shrink-0 text-emerald-300"
+                              aria-hidden="true"
+                            />
+                          ) : null}
+                        </span>
+                        <span className="mt-0.5 block truncate text-[11.5px] text-zinc-500">
+                          {routeSummary}
+                        </span>
+                        <span className="mt-0.5 block truncate font-mono text-[10px] text-zinc-600">
+                          Modèle envoyé : {model.slug}
+                        </span>
+                      </span>
+                      <span className="hidden shrink-0 rounded-full border border-emerald-400/20 bg-emerald-500/5 px-2 py-0.5 font-mono text-[9.5px] text-emerald-300 sm:inline">
+                        ChatGPT
+                      </span>
+                    </CommandItem>
+                  );
+                })}
+              </CommandGroup>
+            ) : null}
             {providerModels.length > 0 ? (
               <CommandGroup
                 heading={

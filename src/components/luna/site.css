@@ -3560,6 +3560,36 @@
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
+.mwx-chatgpt-usage {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 10px;
+  padding: 2px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.03);
+  color: #b6b6cc;
+  font-size: 11px;
+  line-height: 1.5;
+}
+.mwx-chatgpt-usage svg {
+  flex: none;
+}
+.mwx-chatgpt-manage {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #c4b5fd;
+  font: inherit;
+  font-weight: 550;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.mwx-chatgpt-manage:hover {
+  color: #ddd6fe;
+}
 .mwx-footnote.is-cooldown {
   color: #fbbf24;
   font-weight: 550;

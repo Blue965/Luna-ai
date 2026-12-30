@@ -27,3 +27,7 @@ npm run dev
 - TypeScript
 - React
 - Tailwind CSS
+
+## Licence
+
+Ce dépôt est distribué sous licence MIT — voir [`LICENSE`](./LICENSE).

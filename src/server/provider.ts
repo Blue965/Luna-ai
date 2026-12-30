@@ -33,6 +33,7 @@ import {
   parseByokModelId,
   type UserProviderId,
 } from "@/lib/ai-providers";
+import { isChatGptModelId } from "@/lib/chatgpt-models";
 import {
   getUserProviderKey,
   UserProviderError,
@@ -699,6 +700,12 @@ export async function callLuna(
       thinkingMode,
       onDelta,
       options.userId,
+    );
+  }
+  if (isChatGptModelId(model)) {
+    throw new AiGatewayError(
+      400,
+      "Ce modèle utilise ton abonnement ChatGPT dans Luna Desktop. Ouvre Luna Desktop pour l'utiliser (les jetons ChatGPT restent sur ton ordinateur).",
     );
   }
   const requestedLabel =

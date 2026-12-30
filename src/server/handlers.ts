@@ -9,11 +9,13 @@ import { jsonError, readJsonBody, requireUser, sanitizeUserContent } from "@/ser
 import { loadUser, type LunaUser } from "@/server/auth";
 import { isRobloxOAuthConfigured } from "@/server/roblox-oauth";
 import {
-  creationSchema, debugSchema, gameplaySchema, generateSchema, learningActionSchema, missionPlanActionSchema, missionSchema,
+  creationSchema, debugSchema, gameplaySchema, generateSchema, learningActionSchema, missionLocalCancelSchema, missionLocalStartSchema, missionLocalStepSchema,
+  missionPlanActionSchema, missionSchema,
   preferencesSchema, profileUpdateSchema, providerSaveSchema, providerDeleteSchema,
   studioConnectionActionSchema, firstIssueMessage,
 } from "@/lib/validation";
 import { parseByokModelId } from "@/lib/ai-providers";
+import { parseChatGptModelId } from "@/lib/chatgpt-models";
 import {
   listUserProviders,
   removeUserProvider,
@@ -25,7 +27,14 @@ import { LUNA_MAX_LESSONS } from "@/lib/types";
 import { AI_RATE_LIMIT, rateLimit } from "@/server/rate-limit";
 import { getSystemPrompt } from "@/server/prompts";
 import { AiGatewayError, callLuna, extractJsonObject, generateCreationImage, type AiMessage } from "@/server/provider";
-import { runMissionTurn, appendNewPlanMarkers } from "@/server/mission-agent";
+import {
+  advanceMissionTurn,
+  appendNewPlanMarkers,
+  prepareMissionTurn,
+  runMissionTurn,
+  type MissionTurnState,
+} from "@/server/mission-agent";
+import type { ThinkingMode } from "@/lib/mission-options";
 import { modelAvailability } from "@/server/model-routes";
 import { displayUserContent, encodeAnswersMarker, encodeQuestionnaireMarker, extractAnswerPayloads, parseAnswers } from "@/lib/mission-questions";
 import { cleanHistory, conversationPlans } from "@/server/mission-serialize";
@@ -512,6 +521,406 @@ export async function missionPlan(request: Request): Promise<Response> {
     }
   });
   return withCreditHeaders(stream, debit.credits);
+}
+
+/* ---------------- Chat Luna local (ChatGPT abonnement, desktop) --------- */
+
+interface PendingLocalTurn {
+  turnId: string;
+  createdAt: number;
+  turnStart: string;
+  state: MissionTurnState;
+  modelId: string;
+  slug: string;
+  requestedLabel: string;
+  thinkingMode: ThinkingMode;
+  acceptedPlan?: boolean;
+  planId?: string;
+}
+
+const PENDING_LOCAL_META_KEY = "pendingLocalTurn";
+const PENDING_LOCAL_TTL_MS = 30 * 60 * 1000;
+
+function conversationMeta(conv: { meta?: unknown }): Record<string, unknown> {
+  const meta = conv.meta;
+  if (meta && typeof meta === "object" && !Array.isArray(meta)) {
+    return { ...(meta as Record<string, unknown>) };
+  }
+  return {};
+}
+
+async function writePendingLocalTurn(
+  conversationId: string,
+  meta: Record<string, unknown>,
+  pending: PendingLocalTurn | null,
+): Promise<void> {
+  const next: Record<string, unknown> = { ...meta };
+  if (pending) next[PENDING_LOCAL_META_KEY] = pending;
+  else delete next[PENDING_LOCAL_META_KEY];
+  const { error } = await supabaseAdmin
+    .from("conversations")
+    .update({ meta: next as never })
+    .eq("id", conversationId);
+  if (error) throw new Error(error.message ?? "conversations.meta");
+}
+
+function readPendingLocalTurn(meta: Record<string, unknown>): PendingLocalTurn | null {
+  const raw = meta[PENDING_LOCAL_META_KEY];
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const pending = raw as Partial<PendingLocalTurn>;
+  if (
+    typeof pending.turnId !== "string" ||
+    typeof pending.createdAt !== "number" ||
+    typeof pending.turnStart !== "string" ||
+    typeof pending.modelId !== "string" ||
+    typeof pending.slug !== "string" ||
+    typeof pending.requestedLabel !== "string" ||
+    (pending.thinkingMode !== "standard" &&
+      pending.thinkingMode !== "balanced" &&
+      pending.thinkingMode !== "thinking") ||
+    !pending.state ||
+    typeof pending.state !== "object"
+  ) {
+    return null;
+  }
+  return pending as PendingLocalTurn;
+}
+
+function localModelRequest(
+  state: MissionTurnState,
+  thinkingMode: ThinkingMode,
+) {
+  return {
+    system: state.systemPrompt,
+    messages: state.messages,
+    thinkingMode,
+  };
+}
+
+function localTurnResponse(
+  conversationId: string,
+  pending: PendingLocalTurn,
+  state: MissionTurnState,
+) {
+  return {
+    conversationId,
+    turnId: pending.turnId,
+    model: {
+      id: pending.modelId,
+      slug: pending.slug,
+      label: pending.requestedLabel,
+    },
+    request: localModelRequest(state, pending.thinkingMode),
+  };
+}
+
+/**
+ * Démarre un tour de chat Luna dont l'inférence sera faite localement par
+ * Luna Desktop avec l'abonnement ChatGPT (jetons jamais envoyés au serveur).
+ */
+export async function missionLocalStart(request: Request): Promise<Response> {
+  const auth = await requireUser(request);
+  if ("response" in auth) return auth.response;
+  const user = auth.user;
+  const parsed = await readJsonBody(request, missionLocalStartSchema);
+  if ("response" in parsed) return parsed.response;
+  const input = parsed.data;
+  const rl = limited(`mission:${user.id}`, "messages");
+  if (rl) return rl;
+  const prefs = parsePreferences(JSON.stringify(user.preferences ?? {}));
+  const modelId = prefs.builtinModel;
+  const chatgpt = modelId ? parseChatGptModelId(modelId) : null;
+  if (!modelId || !chatgpt) {
+    return jsonError(
+      400,
+      "Choisis un modèle de ton abonnement ChatGPT dans la palette avant d'utiliser le chat local.",
+      "CHATGPT_MODEL_REQUIRED",
+    );
+  }
+  const requestedLabel = `ChatGPT · ${chatgpt.slug}`;
+  const turnId = crypto.randomUUID();
+  let conversationId: string | null = null;
+  let creditAction: "mission" | "mission_plan" = "mission";
+  let planId: string | undefined;
+  let acceptedPlan: boolean | undefined;
+
+  try {
+    let history: AiMessage[] = [];
+    let planTurnInput: { modelMessage: string; acceptedPlan: boolean } | null = null;
+    let userMessageForTurn = "";
+    let questionModeForTurn = false;
+
+    if (input.kind === "message") {
+      const rawMessage = sanitizeUserContent(input.message);
+      const answers = input.answers ? parseAnswers(input.answers) : null;
+      const message = answers ? `${encodeAnswersMarker(answers)}\n${rawMessage}` : rawMessage;
+      const answeredQuestions =
+        answers != null || extractAnswerPayloads(rawMessage).length > 0;
+      const userMessage =
+        displayUserContent(message) || displayUserContent(rawMessage) || rawMessage;
+      const questionMode = input.questionMode === true && !answeredQuestions;
+      if (input.conversationId) {
+        const conv = await ownedConversation(input.conversationId, user.id);
+        if (!conv) return jsonError(404, "Conversation introuvable.", "NOT_FOUND");
+        conversationId = conv.id;
+        history = cleanHistory(await lastMessages(conv.id, 14));
+      }
+      const debit = await consumeCredits(user.id, "mission", user.preferences);
+      if (!debit.ok) return quotaResponse(debit);
+      if (!conversationId) {
+        conversationId = await createConversation(
+          user.id,
+          "mission",
+          userMessage.slice(0, 60) + (userMessage.length > 60 ? "…" : ""),
+          null,
+          [],
+        );
+      }
+      await addMessages(conversationId, [{ role: "user", content: message }]);
+      userMessageForTurn = userMessage;
+      questionModeForTurn = questionMode;
+      creditAction = "mission";
+    } else {
+      const conv = await ownedConversation(input.conversationId, user.id);
+      if (!conv) return jsonError(404, "Conversation introuvable.", "NOT_FOUND");
+      conversationId = conv.id;
+      const { data: plan } = await supabaseAdmin
+        .from("action_plans")
+        .select("*")
+        .eq("id", input.planId)
+        .maybeSingle();
+      if (!plan || plan.user_id !== user.id || plan.conversation_id !== conversationId) {
+        return jsonError(404, "Plan introuvable.", "NOT_FOUND");
+      }
+      if (plan.status !== "proposed") {
+        return jsonError(409, "Ce plan a déjà été traité.", "PLAN_ALREADY_HANDLED");
+      }
+      const accepted = input.action === "accept";
+      const cleanFeedback = input.feedback ? sanitizeUserContent(input.feedback) : "";
+      const debit = await consumeCredits(user.id, "mission_plan", user.preferences);
+      if (!debit.ok) return quotaResponse(debit);
+      const userMessage = accepted
+        ? `[Système] Plan accepté : ${plan.title}`
+        : `[Système] Plan refusé : ${plan.title}${cleanFeedback ? ` — commentaire : ${cleanFeedback}` : ""}`;
+      await supabaseAdmin
+        .from("action_plans")
+        .update({ status: accepted ? "accepted" : "refused", updated_at: now() })
+        .eq("id", plan.id);
+      history = cleanHistory(await lastMessages(conversationId, 12));
+      await addMessages(conversationId, [{ role: "user", content: userMessage }]);
+      const modelMessage = accepted
+        ? `[Système] L'utilisateur a ACCEPTÉ le plan « ${plan.title} ». Exécute-le MAINTENANT, sans reproposer un plan : pour chaque étape, appelle maj_etape avec statut "en_cours", réalise le travail, puis maj_etape avec "terminee" ou "echouee". Insère les scripts en un lot ou, pour un fichier de jeu, appelle creer_fichier_jeu. Termine par terminer_plan et un bilan court des résultats réels. Si un export .rbxlx a été créé, ne régénère pas son code dans la réponse : le téléchargement contient déjà les scripts complets.`
+        : `[Système] L'utilisateur a REFUSÉ le plan « ${plan.title} ».${cleanFeedback ? ` Son commentaire : « ${cleanFeedback} ».` : ""} Propose un plan corrigé avec propose_plan (ou demande les précisions manquantes), puis réponds brièvement.`;
+      planTurnInput = { modelMessage, acceptedPlan: accepted };
+      userMessageForTurn = modelMessage;
+      questionModeForTurn = false;
+      planId = plan.id;
+      acceptedPlan = accepted;
+      creditAction = "mission_plan";
+    }
+
+    if (!conversationId) throw new Error("conversation");
+    const turnStart = new Date();
+    const state = await prepareMissionTurn({
+      userId: user.id,
+      conversationId,
+      history,
+      userMessage: userMessageForTurn,
+      thinkingMode: input.thinkingMode,
+      questionMode: questionModeForTurn,
+      acceptedPlan: planTurnInput?.acceptedPlan,
+      builtinModel: modelId,
+      learning: prefs.lunaLearning,
+    });
+
+    const pending: PendingLocalTurn = {
+      turnId,
+      createdAt: Date.now(),
+      turnStart: turnStart.toISOString(),
+      state,
+      modelId,
+      slug: chatgpt.slug,
+      requestedLabel,
+      thinkingMode: input.thinkingMode,
+      ...(planId ? { planId } : {}),
+      ...(acceptedPlan !== undefined ? { acceptedPlan } : {}),
+    };
+    const conv = await ownedConversation(conversationId, user.id);
+    if (!conv) return jsonError(404, "Conversation introuvable.", "NOT_FOUND");
+    const meta = conversationMeta(conv);
+    await writePendingLocalTurn(conversationId, meta, pending);
+    return withCreditHeaders(
+      Response.json(localTurnResponse(conversationId, pending, state)),
+      debit.credits,
+    );
+  } catch (error) {
+    if (creditAction === "mission_plan") {
+      if (acceptedPlan && planId) {
+        await supabaseAdmin
+          .from("action_plans")
+          .update({ status: "cancelled", updated_at: now() })
+          .eq("id", planId)
+          .eq("status", "accepted");
+      }
+      await refundCredits(user.id, "mission_plan");
+    } else if (conversationId) {
+      await refundCredits(user.id, "mission");
+    }
+    return aiError(error);
+  }
+}
+
+/**
+ * Étape suivante d'un tour local : le client envoie la sortie du modèle
+ * (produite localement avec ChatGPT), le serveur exécute l'outil éventuel ou
+ * termine le tour, puis renvoie la requête modèle suivante ou la réponse finale.
+ */
+export async function missionLocalStep(request: Request): Promise<Response> {
+  const auth = await requireUser(request);
+  if ("response" in auth) return auth.response;
+  const user = auth.user;
+  const parsed = await readJsonBody(request, missionLocalStepSchema);
+  if ("response" in parsed) return parsed.response;
+  const body = parsed.data;
+  const conv = await ownedConversation(body.conversationId, user.id);
+  if (!conv) return jsonError(404, "Conversation introuvable.", "NOT_FOUND");
+  const meta = conversationMeta(conv);
+  const pending = readPendingLocalTurn(meta);
+  if (!pending || pending.turnId !== body.turnId) {
+    return jsonError(
+      409,
+      "Ce tour Luna local a expiré ou a déjà été traité. Relance ton message.",
+      "LOCAL_TURN_GONE",
+    );
+  }
+  if (Date.now() - pending.createdAt > PENDING_LOCAL_TTL_MS) {
+    await writePendingLocalTurn(body.conversationId, meta, null).catch(() => undefined);
+    return jsonError(
+      409,
+      "Ce tour Luna local a expiré. Relance ton message.",
+      "LOCAL_TURN_EXPIRED",
+    );
+  }
+  // Consomme immédiatement le tour : un rejeu concurrent ne peut pas exécuter
+  // deux fois les outils.
+  await writePendingLocalTurn(body.conversationId, meta, null);
+
+  const state = pending.state;
+  state.provider = "openai";
+  state.demo = false;
+  state.model = {
+    requestedModel: pending.modelId,
+    requestedLabel: pending.requestedLabel,
+    mode: "exact",
+    provider: "openai",
+    providerLabel: "ChatGPT (abonnement)",
+    sentModel: pending.slug,
+    servedModel: body.servedModel ?? null,
+    fallback: false,
+  };
+
+  const refundAndFail = async (error: unknown): Promise<Response> => {
+    if (pending.planId && pending.acceptedPlan) {
+      await supabaseAdmin
+        .from("action_plans")
+        .update({ status: "cancelled", updated_at: now() })
+        .eq("id", pending.planId)
+        .eq("status", "accepted");
+    }
+    await refundCredits(user.id, pending.planId ? "mission_plan" : "mission");
+    return aiError(error);
+  };
+
+  let step: Awaited<ReturnType<typeof advanceMissionTurn>>;
+  try {
+    step = await advanceMissionTurn(state, body.content);
+  } catch (error) {
+    return refundAndFail(error);
+  }
+
+  if (!step.done) {
+    try {
+      const freshConv = await ownedConversation(body.conversationId, user.id);
+      const freshMeta = freshConv ? conversationMeta(freshConv) : {};
+      pending.state = state;
+      await writePendingLocalTurn(body.conversationId, freshMeta, pending);
+    } catch (error) {
+      return refundAndFail(error);
+    }
+    return Response.json({
+      type: "continue",
+      turnId: pending.turnId,
+      model: {
+        id: pending.modelId,
+        slug: pending.slug,
+        label: pending.requestedLabel,
+      },
+      request: localModelRequest(state, pending.thinkingMode),
+      activity: step.newActivity,
+    });
+  }
+
+  try {
+    const turn = {
+      reply: step.reply,
+      activity: state.activity,
+      questionnaires: state.questionnaires,
+      provider: state.provider,
+      demo: state.demo,
+      model: state.model,
+    };
+    const data = await completeTurn(
+      body.conversationId,
+      new Date(pending.turnStart),
+      turn,
+      pending.acceptedPlan === true,
+    );
+    return Response.json({ type: "done", data });
+  } catch (error) {
+    return refundAndFail(error);
+  }
+}
+
+/**
+ * Abandonne un tour local côté client (inférence ChatGPT impossible, coupure
+ * réseau…) : l'état en attente est consommé, le plan éventuel est annulé et
+ * les crédits débités au démarrage sont remboursés une seule fois.
+ */
+export async function missionLocalCancel(request: Request): Promise<Response> {
+  const auth = await requireUser(request);
+  if ("response" in auth) return auth.response;
+  const user = auth.user;
+  const parsed = await readJsonBody(request, missionLocalCancelSchema);
+  if ("response" in parsed) return parsed.response;
+  const conv = await ownedConversation(parsed.data.conversationId, user.id);
+  if (!conv) return jsonError(404, "Conversation introuvable.", "NOT_FOUND");
+  const meta = conversationMeta(conv);
+  const pending = readPendingLocalTurn(meta);
+  if (!pending || pending.turnId !== parsed.data.turnId) {
+    // Tour déjà terminé, déjà remboursé ou jamais créé : abandon idempotent.
+    const credits = await getCredits(user.id, user.preferences);
+    return withCreditHeaders(
+      Response.json({ ok: true, refunded: false }),
+      credits,
+    );
+  }
+  await writePendingLocalTurn(parsed.data.conversationId, meta, null);
+  if (pending.planId && pending.acceptedPlan) {
+    await supabaseAdmin
+      .from("action_plans")
+      .update({ status: "cancelled", updated_at: now() })
+      .eq("id", pending.planId)
+      .eq("status", "accepted");
+  }
+  await refundCredits(
+    user.id,
+    pending.planId ? "mission_plan" : "mission",
+  );
+  const credits = await getCredits(user.id, user.preferences);
+  return withCreditHeaders(
+    Response.json({ ok: true, refunded: true }),
+    credits,
+  );
 }
 
 export async function missionPlans(request: Request): Promise<Response> {
