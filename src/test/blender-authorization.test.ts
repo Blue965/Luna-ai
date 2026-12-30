@@ -48,7 +48,7 @@ import { executeMissionTool } from "@/server/tools";
 
 const desktopBlender = {
   id: "connection",
-  studioVersion: "LunaDesktop 0.4.2 (MCP) Blender",
+  studioVersion: "LunaDesktop 0.4.3 (MCP) Blender",
   placeName: "Blender (blender-mcp)",
   placeId: null,
   lastSeenAt: new Date(),
@@ -135,7 +135,7 @@ describe("Blender tool authorization", () => {
       conversationId: "chat",
     });
     expect(legacy.outcome.ok).toBe(false);
-    expect(legacy.outcome.detail).toContain("0.4.2");
+    expect(legacy.outcome.detail).toContain("0.4.3");
     expect(mocks.enqueue).not.toHaveBeenCalled();
   });
 

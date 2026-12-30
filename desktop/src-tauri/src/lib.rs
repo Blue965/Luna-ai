@@ -248,6 +248,37 @@ mod tests {
     use super::validate_external_url;
 
     #[test]
+    fn acl_allows_chatgpt_commands_from_luna_origin() {
+        let mut context: tauri::Context<tauri::Wry> = tauri::generate_context!();
+        let authority = context.runtime_authority_mut();
+        let origin = tauri::ipc::Origin::Remote {
+            url: url::Url::parse("https://luna-studio-ai.vercel.app/desktop").unwrap(),
+        };
+        for command in [
+            "app_info",
+            "open_external_url",
+            "chatgpt_status",
+            "chatgpt_sign_in",
+            "chatgpt_cancel_sign_in",
+            "chatgpt_set_active",
+            "chatgpt_sign_out",
+            "chatgpt_list_models",
+            "chatgpt_complete",
+            "studio_probe",
+            "studio_call_tool",
+            "blender_probe",
+            "blender_call_tool",
+        ] {
+            assert!(
+                authority
+                    .resolve_access(command, "main", "main", &origin)
+                    .is_some(),
+                "commande refusée par l'ACL : {command}"
+            );
+        }
+    }
+
+    #[test]
     fn accepts_https_urls_with_query() {
         let url = "https://luna-studio-ai.vercel.app/api/auth/roblox/start?desktop=abc_123-XYZ";
         assert_eq!(validate_external_url(url), Ok(url));

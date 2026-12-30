@@ -165,7 +165,7 @@ export type StudioCommandType =
 
 /**
  * Le pont desktop encode les moteurs MCP disponibles dans `studioVersion`,
- * par exemple `LunaDesktop 0.4.2 (MCP) Studio Blender`. Les anciennes versions
+ * par exemple `LunaDesktop 0.4.3 (MCP) Studio Blender`. Les anciennes versions
  * et l'ancien plugin Lua n'annoncent pas Blender.
  */
 export function desktopSupportsBlender(studioVersion: string | null | undefined): boolean {

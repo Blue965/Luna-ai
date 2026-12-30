@@ -136,7 +136,7 @@ const FOOTER_COLUMNS: Array<{
     title: "Télécharger",
     links: [
       {
-        label: "Luna Desktop 0.4.2 (Windows .exe)",
+        label: "Luna Desktop 0.4.3 (Windows .exe)",
         href: DESKTOP_DOWNLOAD_URL,
         external: true,
       },
@@ -166,7 +166,7 @@ export function SiteFooter() {
             </p>
             <div className="mt-5 inline-flex items-center gap-2 rounded-full border border-white/8 bg-white/[0.03] px-3 py-1.5 text-[11.5px] text-zinc-400">
               <span className="pulse-dot" />
-              Version 0.4.2 · Windows x64
+              Version 0.4.3 · Windows x64
             </div>
           </div>
 
