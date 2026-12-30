@@ -102,7 +102,7 @@ Windows (macOS est prévu dans le code de résolution du lanceur).
 
 Version compilée Windows (GitHub Releases) :
 
-<https://github.com/Blue965/Luna-ai/releases/download/desktop-v0.4.3/Luna-Desktop-0.4.3-windows-x64.exe>
+<https://github.com/Blue965/Luna-ai/releases/download/desktop-v0.4.4/Luna-Desktop-0.4.4-windows-x64.exe>
 
 Pour publier une nouvelle version, joindre le build Windows à la release
 `desktop-v<VERSION>` sous le nom `Luna-Desktop-<VERSION>-windows-x64.exe`.
