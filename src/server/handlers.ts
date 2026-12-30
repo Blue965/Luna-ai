@@ -640,7 +640,8 @@ export async function missionLocalStart(request: Request): Promise<Response> {
   const requestedLabel = `ChatGPT · ${chatgpt.slug}`;
   const turnId = crypto.randomUUID();
   let conversationId: string | null = null;
-  let creditAction: "mission" | "mission_plan" = "mission";
+  const creditAction = input.kind === "message" ? "mission" : "mission_plan";
+  let chargedCredits: Awaited<ReturnType<typeof getCredits>> | undefined;
   let planId: string | undefined;
   let acceptedPlan: boolean | undefined;
 
@@ -667,6 +668,7 @@ export async function missionLocalStart(request: Request): Promise<Response> {
       }
       const debit = await consumeCredits(user.id, "mission", user.preferences);
       if (!debit.ok) return quotaResponse(debit);
+      chargedCredits = debit.credits;
       if (!conversationId) {
         conversationId = await createConversation(
           user.id,
@@ -679,7 +681,6 @@ export async function missionLocalStart(request: Request): Promise<Response> {
       await addMessages(conversationId, [{ role: "user", content: message }]);
       userMessageForTurn = userMessage;
       questionModeForTurn = questionMode;
-      creditAction = "mission";
     } else {
       const conv = await ownedConversation(input.conversationId, user.id);
       if (!conv) return jsonError(404, "Conversation introuvable.", "NOT_FOUND");
@@ -699,6 +700,7 @@ export async function missionLocalStart(request: Request): Promise<Response> {
       const cleanFeedback = input.feedback ? sanitizeUserContent(input.feedback) : "";
       const debit = await consumeCredits(user.id, "mission_plan", user.preferences);
       if (!debit.ok) return quotaResponse(debit);
+      chargedCredits = debit.credits;
       const userMessage = accepted
         ? `[Système] Plan accepté : ${plan.title}`
         : `[Système] Plan refusé : ${plan.title}${cleanFeedback ? ` — commentaire : ${cleanFeedback}` : ""}`;
@@ -706,6 +708,8 @@ export async function missionLocalStart(request: Request): Promise<Response> {
         .from("action_plans")
         .update({ status: accepted ? "accepted" : "refused", updated_at: now() })
         .eq("id", plan.id);
+      planId = plan.id;
+      acceptedPlan = accepted;
       history = cleanHistory(await lastMessages(conversationId, 12));
       await addMessages(conversationId, [{ role: "user", content: userMessage }]);
       const modelMessage = accepted
@@ -714,9 +718,6 @@ export async function missionLocalStart(request: Request): Promise<Response> {
       planTurnInput = { modelMessage, acceptedPlan: accepted };
       userMessageForTurn = modelMessage;
       questionModeForTurn = false;
-      planId = plan.id;
-      acceptedPlan = accepted;
-      creditAction = "mission_plan";
     }
 
     if (!conversationId) throw new Error("conversation");
@@ -746,15 +747,15 @@ export async function missionLocalStart(request: Request): Promise<Response> {
       ...(acceptedPlan !== undefined ? { acceptedPlan } : {}),
     };
     const conv = await ownedConversation(conversationId, user.id);
-    if (!conv) return jsonError(404, "Conversation introuvable.", "NOT_FOUND");
+    if (!conv) throw new AiGatewayError(404, "Conversation introuvable.");
     const meta = conversationMeta(conv);
     await writePendingLocalTurn(conversationId, meta, pending);
     return withCreditHeaders(
       Response.json(localTurnResponse(conversationId, pending, state)),
-      debit.credits,
+      chargedCredits,
     );
   } catch (error) {
-    if (creditAction === "mission_plan") {
+    if (chargedCredits) {
       if (acceptedPlan && planId) {
         await supabaseAdmin
           .from("action_plans")
@@ -762,9 +763,7 @@ export async function missionLocalStart(request: Request): Promise<Response> {
           .eq("id", planId)
           .eq("status", "accepted");
       }
-      await refundCredits(user.id, "mission_plan");
-    } else if (conversationId) {
-      await refundCredits(user.id, "mission");
+      await refundCredits(user.id, creditAction);
     }
     return aiError(error);
   }
@@ -849,13 +848,7 @@ export async function missionLocalStep(request: Request): Promise<Response> {
     }
     return Response.json({
       type: "continue",
-      turnId: pending.turnId,
-      model: {
-        id: pending.modelId,
-        slug: pending.slug,
-        label: pending.requestedLabel,
-      },
-      request: localModelRequest(state, pending.thinkingMode),
+      ...localTurnResponse(body.conversationId, pending, state),
       activity: step.newActivity,
     });
   }
