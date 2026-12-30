@@ -39,7 +39,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { UserAvatar } from "@/components/luna/user-avatar";
-import { CreditsPill } from "@/components/luna/credits-pill";
 import { ModelBrandIcon } from "@/components/luna/model-brand-icon";
 import { useDailyCredits } from "@/hooks/use-credits";
 import { useRetryCooldown } from "@/hooks/use-retry-cooldown";
@@ -80,9 +79,7 @@ import type {
 import { DEFAULT_BUILTIN_MODEL, LUNA_LESSON_MAX_LENGTH } from "@/lib/types";
 import { isChatGptModelId } from "@/lib/chatgpt-models";
 import {
-  CHATGPT_STATUS_EVENT,
   chatGptComplete,
-  chatGptStatus,
   isChatGptUsageLimitError,
   openChatGptUsage,
   type ChatGptCompletionMessage,
@@ -367,7 +364,7 @@ export function MissionView({
   const user = useLunaStore((s) => s.user);
   const missionSeed = useLunaStore((s) => s.missionSeed);
   const setMissionSeed = useLunaStore((s) => s.setMissionSeed);
-  const { credits, applyFromResponse } = useDailyCredits();
+  const { applyFromResponse } = useDailyCredits();
   const {
     active: coolingDown,
     remainingSeconds: cooldownSeconds,
@@ -413,8 +410,6 @@ export function MissionView({
   const connectionVersion = useRef(0);
   const [studioLoading, setStudioLoading] = useState(false);
   const [studioOpen, setStudioOpen] = useState(false);
-  const [desktopRuntime, setDesktopRuntime] = useState(false);
-  const [chatgptPlanReady, setChatgptPlanReady] = useState(false);
   const [usageLimitOpen, setUsageLimitOpen] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
 
@@ -437,44 +432,6 @@ export function MissionView({
     setInput(missionSeed);
     setMissionSeed(null);
   }, [missionSeed, setMissionSeed]);
-
-  const selectedModelId = user?.preferences.builtinModel;
-  const chatgptModelSelected = Boolean(
-    selectedModelId && isChatGptModelId(selectedModelId),
-  );
-
-  useEffect(() => {
-    setDesktopRuntime(isLunaDesktop());
-  }, []);
-
-  useEffect(() => {
-    if (!desktopRuntime || !chatgptModelSelected) {
-      setChatgptPlanReady(false);
-      return;
-    }
-    let cancelled = false;
-    const check = async () => {
-      try {
-        const status = await chatGptStatus();
-        if (cancelled) return;
-        const active =
-          status?.accounts.find((account) => account.key === status.activeKey) ??
-          null;
-        setChatgptPlanReady(
-          Boolean(active?.connected && active.planEnabled),
-        );
-      } catch {
-        if (!cancelled) setChatgptPlanReady(false);
-      }
-    };
-    void check();
-    const onChange = () => void check();
-    window.addEventListener(CHATGPT_STATUS_EVENT, onChange);
-    return () => {
-      cancelled = true;
-      window.removeEventListener(CHATGPT_STATUS_EVENT, onChange);
-    };
-  }, [desktopRuntime, chatgptModelSelected, selectedModelId]);
 
   const mergePlans = useCallback(
     (plans: ActionPlanView[]) => {
@@ -1524,27 +1481,13 @@ export function MissionView({
           </div>
 
           <div className="mwx-dock">
-            <div className="mwx-dock-top">
-              <CreditsPill credits={credits} />
-              {chatgptPlanReady && chatgptModelSelected ? (
-                <span className="mwx-chatgpt-usage">
-                  <ModelBrandIcon brand="openai" size={14} />
-                  <span>Using ChatGPT plan</span>
-                  <button
-                    type="button"
-                    onClick={() => void openChatGptUsage()}
-                    className="mwx-chatgpt-manage"
-                  >
-                    Manage usage
-                  </button>
-                </span>
-              ) : null}
-              {input.length >= MESSAGE_LIMIT - 400 && (
+            {input.length >= MESSAGE_LIMIT - 400 && (
+              <div className="mwx-dock-top">
                 <span className="mwx-length" role="status">
                   {MESSAGE_LIMIT - input.length} caractères restants
                 </span>
-              )}
-            </div>
+              </div>
+            )}
             <form
               className="mwx-composer"
               onSubmit={(e) => {

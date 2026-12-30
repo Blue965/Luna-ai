@@ -20,6 +20,12 @@ import { useLunaStore } from "@/hooks/use-luna-store";
 import { LunaMark } from "@/components/luna/logo";
 import { UserAvatar } from "@/components/luna/user-avatar";
 import { DesktopStudioWidget } from "@/components/luna/desktop-studio-widget";
+import { CreditsPill } from "@/components/luna/credits-pill";
+import { ModelBrandIcon } from "@/components/luna/model-brand-icon";
+import { creditsStatus } from "@/lib/credits";
+import { isChatGptModelId } from "@/lib/chatgpt-models";
+import { isLunaDesktop } from "@/lib/desktop-bridge";
+import { CHATGPT_STATUS_EVENT, chatGptStatus, openChatGptUsage } from "@/lib/desktop-chatgpt";
 import { MissionView } from "@/components/luna/views/mission-view";
 import { CreationsView } from "@/components/luna/views/creations-view";
 import { AtelierView } from "@/components/luna/views/atelier-view";
@@ -82,6 +88,30 @@ function groupConversations(items: ConversationSummary[]) {
 }
 
 export function DesktopShell({ user, onProjectChange }: { user: UserProfile; onProjectChange: (name: string) => void }) {
+  const [planReady, setPlanReady] = useState(false);
+  const planSelected = isChatGptModelId(user.preferences.builtinModel ?? "");
+  useEffect(() => {
+    if (!planSelected || !isLunaDesktop()) {
+      setPlanReady(false);
+      return;
+    }
+    let current = true;
+    async function refresh() {
+      try {
+        const status = await chatGptStatus();
+        const active = status?.accounts.find(account => account.key === status.activeKey);
+        if (current) setPlanReady(Boolean(active?.connected && active.planEnabled));
+      } catch {
+        if (current) setPlanReady(false);
+      }
+    }
+    void refresh();
+    window.addEventListener(CHATGPT_STATUS_EVENT, refresh);
+    return () => {
+      current = false;
+      window.removeEventListener(CHATGPT_STATUS_EVENT, refresh);
+    };
+  }, [planSelected, user.id]);
   const { signOut } = useClerk();
   const storeView = useLunaStore((s) => s.view);
   const setView = useLunaStore((s) => s.setView);
@@ -390,6 +420,19 @@ export function DesktopShell({ user, onProjectChange }: { user: UserProfile; onP
         </section>
 
         <div className="dt-sidebar-foot">
+          <div className="dt-sidebar-status">
+            <CreditsPill credits={creditsStatus(user.preferences.credits)} />
+            {tab === "mission" && planSelected && planReady && (
+              <span className="mwx-chatgpt-usage">
+                <ModelBrandIcon brand="openai" size={14} />
+                <span>Using ChatGPT plan</span>
+                <button type="button" className="mwx-chatgpt-manage" onClick={() => void openChatGptUsage()}>
+                  Manage usage
+                </button>
+              </span>
+            )}
+            <DesktopStudioWidget signedIn />
+          </div>
           <div className="dt-account">
             <UserAvatar
               username={user.username}
@@ -425,7 +468,6 @@ export function DesktopShell({ user, onProjectChange }: { user: UserProfile; onP
 
       <main className="dt-main">{renderMain()}</main>
 
-      <DesktopStudioWidget signedIn />
     </div>
   );
 }

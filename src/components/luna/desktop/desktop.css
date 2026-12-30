@@ -466,6 +466,42 @@
   border-radius: 12px;
 }
 
+.dt-sidebar-status {
+  display: grid;
+  gap: 5px;
+  justify-items: start;
+  margin-bottom: 6px;
+}
+.dt-sidebar-status .mwx-chatgpt-usage {
+  margin-left: 0;
+}
+.dt-sidebar-status .desktop-bridge {
+  position: relative;
+  inset: auto;
+  width: 100%;
+  min-width: 0;
+  align-items: stretch;
+}
+.dt-sidebar-status .desktop-bridge-toggle {
+  min-width: 0;
+  flex: 1;
+  padding-inline: 8px;
+  gap: 4px;
+  font-size: 11px;
+}
+.dt-sidebar-status .desktop-bridge-summary {
+  white-space: normal;
+  text-align: left;
+  line-height: 1.2;
+}
+.dt-sidebar-status .desktop-bridge-panel {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  max-height: min(580px, calc(100dvh - 150px));
+  overflow-y: auto;
+}
+
 .dt-account-info {
   flex: 1;
   min-width: 0;
