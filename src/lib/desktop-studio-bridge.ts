@@ -3,9 +3,9 @@
  *
  * Le desktop charge le site Luna dans une WebView Tauri : ce module exécute
  * dans cette WebView, authentifié par la session Clerk de l'utilisateur. Il
- * joue le rôle d'un « transport plugin » en réutilisant les endpoints publics
+ * joue le rôle d'un transport local en réutilisant les endpoints publics
  * existants (`/api/public/poll`, `/api/public/result`) et les mêmes tables
- * (`studio_connections`, `studio_commands`, `studio_logs`) que le plugin Lua.
+ * (`studio_connections`, `studio_commands`, `studio_logs`).
  *
  * - Aucun port réseau n'est ouvert : seul le client MCP local `StudioMCP.exe`
  *   est lancé en `stdio` par le backend Rust.
@@ -1302,7 +1302,7 @@ export class DesktopStudioBridge {
     if (response.status === 409) {
       const data = (await response.json().catch(() => null)) as { error?: string } | null;
       throw new ConflictError(
-        data?.error ?? "Conflit de contrôleur Studio : le plugin Lua pilote déjà ce code.",
+        data?.error ?? "Conflit de contrôleur Studio : un autre pont pilote déjà ce code.",
       );
     }
     if (!response.ok) throw new Error(`Polling Luna impossible (HTTP ${response.status}).`);

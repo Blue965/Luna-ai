@@ -10,9 +10,16 @@ import { loadUser, type LunaUser } from "@/server/auth";
 import { isRobloxOAuthConfigured } from "@/server/roblox-oauth";
 import {
   creationSchema, debugSchema, gameplaySchema, generateSchema, learningActionSchema, missionPlanActionSchema, missionSchema,
-  preferencesSchema, profileUpdateSchema,
+  preferencesSchema, profileUpdateSchema, providerSaveSchema, providerDeleteSchema,
   studioConnectionActionSchema, firstIssueMessage,
 } from "@/lib/validation";
+import { parseByokModelId } from "@/lib/ai-providers";
+import {
+  listUserProviders,
+  removeUserProvider,
+  saveUserProvider,
+  UserProviderError,
+} from "@/server/user-providers";
 import { cleanLessonText, EMPTY_LUNA_LEARNING, normalizeLearning } from "@/server/luna-learning";
 import { LUNA_MAX_LESSONS } from "@/lib/types";
 import { AI_RATE_LIMIT, rateLimit } from "@/server/rate-limit";
@@ -29,7 +36,6 @@ import {
   completeCommand, createConnection, deactivateConnections, getActiveConnection, enqueueCommand, getRecentLogs,
   getConnectionByPairingCode, heartbeat, isAlive, pendingCommands, pruneOldLogs, pushLogs,
 } from "@/server/studio-bridge";
-import { buildStudioPluginSource } from "@/server/studio-plugin-source";
 import { mergePreferences, parsePreferences } from "@/server/preferences";
 import {
   consumeCredits,
@@ -176,7 +182,7 @@ export async function generate(request: Request): Promise<Response> {
   const prefs = parsePreferences(JSON.stringify(user.preferences ?? {}));
   let ai;
   try {
-    ai = await callLuna(getSystemPrompt("atelier", userContent, prefs.lunaLearning), [{ role: "user", content: userContent }], prefs.builtinModel);
+    ai = await callLuna(getSystemPrompt("atelier", userContent, prefs.lunaLearning), [{ role: "user", content: userContent }], prefs.builtinModel, "standard", undefined, { userId: user.id });
   } catch (e) { await refundCredits(user.id, "generation"); return aiError(e); }
   const json = extractJsonObject<Record<string, unknown>>(ai.content);
   const script = typeof json?.script === "string" && json.script.trim() ? json.script : null;
@@ -214,7 +220,7 @@ export async function debug(request: Request): Promise<Response> {
   const prefs = parsePreferences(JSON.stringify(user.preferences ?? {}));
   let ai;
   try {
-    ai = await callLuna(getSystemPrompt("clinique", userContent, prefs.lunaLearning), [{ role: "user", content: userContent }], prefs.builtinModel);
+    ai = await callLuna(getSystemPrompt("clinique", userContent, prefs.lunaLearning), [{ role: "user", content: userContent }], prefs.builtinModel, "standard", undefined, { userId: user.id });
   } catch (e) { await refundCredits(user.id, "diagnosis"); return aiError(e); }
   const json = extractJsonObject<Record<string, unknown>>(ai.content);
   const codeCorrige = typeof json?.codeCorrige === "string" && json.codeCorrige.trim() ? json.codeCorrige : null;
@@ -257,7 +263,7 @@ export async function gameplay(request: Request): Promise<Response> {
   const prefs = parsePreferences(JSON.stringify(user.preferences ?? {}));
   let ai;
   try {
-    ai = await callLuna(getSystemPrompt("gameplay", message, prefs.lunaLearning), [...history, { role: "user", content: message }], prefs.builtinModel);
+    ai = await callLuna(getSystemPrompt("gameplay", message, prefs.lunaLearning), [...history, { role: "user", content: message }], prefs.builtinModel, "standard", undefined, { userId: user.id });
   } catch (e) { await refundCredits(user.id, "gameplay"); return aiError(e); }
   const pair = [{ role: "user", content: message }, { role: "assistant", content: ai.content }];
   if (!conversationId) {
@@ -667,6 +673,22 @@ export async function preferencesPatch(request: Request): Promise<Response> {
   if ("response" in auth) return auth.response;
   const parsed = await readJsonBody(request, preferencesSchema);
   if ("response" in parsed) return parsed.response;
+  // Un modèle personnel ne peut être sélectionné que si son fournisseur est configuré.
+  const byok = parsed.data.builtinModel
+    ? parseByokModelId(parsed.data.builtinModel)
+    : null;
+  if (
+    byok &&
+    !listUserProviders(auth.user.preferences).some(
+      (provider) => provider.provider === byok.provider,
+    )
+  ) {
+    return jsonError(
+      400,
+      "Ajoute d'abord ce fournisseur dans Paramètres → Fournisseurs IA.",
+      "PROVIDER_NOT_CONFIGURED",
+    );
+  }
   // L'apprentissage est géré par /api/user/learning : on le préserve toujours.
   // Les champs réservés (credits, handoff OAuth desktop) sont fusionnés sans perte.
   const current = parsePreferences(JSON.stringify(auth.user.preferences ?? {}));
@@ -729,6 +751,76 @@ export async function learningPost(request: Request): Promise<Response> {
   return Response.json({ ok: true, learning: next });
 }
 
+/* ------------------------ Fournisseurs IA (BYOK) -------------------- */
+
+/** Liste les fournisseurs configurés du compte (clés jamais renvoyées). */
+export async function providersGet(request: Request): Promise<Response> {
+  const auth = await requireUser(request);
+  if ("response" in auth) return auth.response;
+  return Response.json(
+    { providers: listUserProviders(auth.user.preferences) },
+    { headers: { "Cache-Control": "no-store" } },
+  );
+}
+
+/** Ajoute ou met à jour un fournisseur (clé chiffrée côté serveur). */
+export async function providersSave(request: Request): Promise<Response> {
+  const auth = await requireUser(request);
+  if ("response" in auth) return auth.response;
+  const parsed = await readJsonBody(request, providerSaveSchema);
+  if ("response" in parsed) return parsed.response;
+  const rl = limited(`providers:${auth.user.id}`, "enregistrements de fournisseur");
+  if (rl) return rl;
+  try {
+    const result = await saveUserProvider(auth.user.preferences, {
+      provider: parsed.data.provider,
+      model: parsed.data.model,
+      apiKey: parsed.data.apiKey || undefined,
+    });
+    const { error } = await supabaseAdmin.from("profiles")
+      .update({ preferences: result.preferences as never, updated_at: now() })
+      .eq("id", auth.user.id);
+    if (error) {
+      return jsonError(500, "Impossible d'enregistrer le fournisseur.", "PROVIDER_SAVE_FAILED");
+    }
+    return Response.json({
+      ok: true,
+      provider: result.provider,
+      providers: listUserProviders(result.preferences),
+      verified: result.verified,
+      ...(result.verificationDetail ? { detail: result.verificationDetail } : {}),
+    });
+  } catch (error) {
+    if (error instanceof UserProviderError) {
+      return jsonError(error.status, error.message, "PROVIDER_ERROR");
+    }
+    throw error;
+  }
+}
+
+/** Supprime un fournisseur ; réinitialise le modèle s'il utilisait sa clé. */
+export async function providersDelete(request: Request): Promise<Response> {
+  const auth = await requireUser(request);
+  if ("response" in auth) return auth.response;
+  const parsed = await readJsonBody(request, providerDeleteSchema);
+  if ("response" in parsed) return parsed.response;
+  const rl = limited(`providers:${auth.user.id}`, "enregistrements de fournisseur");
+  if (rl) return rl;
+  const result = removeUserProvider(auth.user.preferences, parsed.data.provider);
+  const { error } = await supabaseAdmin.from("profiles")
+    .update({ preferences: result.preferences as never, updated_at: now() })
+    .eq("id", auth.user.id);
+  if (error) {
+    return jsonError(500, "Impossible de supprimer le fournisseur.", "PROVIDER_DELETE_FAILED");
+  }
+  return Response.json({
+    ok: true,
+    providers: listUserProviders(result.preferences),
+    resetModel: result.resetModel,
+    preferences: parsePreferences(JSON.stringify(result.preferences)),
+  });
+}
+
 export async function accountDelete(request: Request): Promise<Response> {
   const auth = await requireUser(request);
   if ("response" in auth) return auth.response;
@@ -776,7 +868,7 @@ export async function studioConnectionPost(request: Request): Promise<Response> 
     const result = command.result as Record<string, unknown> | undefined;
     const content = input.action === "hierarchy" ? result?.arbre : result?.code;
     if (!command.ok || result?.succes !== true || typeof content !== "string") {
-      return jsonError(502, "Lecture impossible. Vérifie le plugin et le projet ouvert.", "READ_FAILED");
+      return jsonError(502, "Lecture impossible. Vérifie la connexion Studio dans Luna Desktop et le projet ouvert.", "READ_FAILED");
     }
     return Response.json({ content }, { headers: { "Cache-Control": "private, no-store" } });
   }
@@ -785,7 +877,7 @@ export async function studioConnectionPost(request: Request): Promise<Response> 
   return Response.json(await studioStatus(auth.user.id));
 }
 
-/* ------------------------------ Studio (plugin, public) ------------- */
+/* --------------------------- Studio (pont MCP, public) -------------- */
 // Les messages trop longs sont tronqués au lieu de faire échouer tout le poll.
 const logEntry = z.object({
   level: z.string().optional().transform((v) => v?.slice(0, 20)),
@@ -794,13 +886,13 @@ const logEntry = z.object({
 });
 const pairing = z.string().trim().toUpperCase().regex(/^[A-Z0-9]{6}$/, "Code de jumelage invalide.");
 
-async function readPluginBody(request: Request): Promise<unknown | Response> {
+async function readRequestJson(request: Request): Promise<unknown | Response> {
   try { return await request.json(); }
   catch { return Response.json({ ok: false, error: "Corps JSON invalide." }, { status: 400 }); }
 }
 
 export async function studioPoll(request: Request): Promise<Response> {
-  const raw = await readPluginBody(request);
+  const raw = await readRequestJson(request);
   if (raw instanceof Response) return raw;
   const parsed = z.object({
     pairingCode: pairing,
@@ -813,17 +905,7 @@ export async function studioPoll(request: Request): Promise<Response> {
   const input = parsed.data;
   const connection = await getConnectionByPairingCode(input.pairingCode);
   if (!connection) return Response.json({ ok: false, error: "Code de jumelage invalide ou désactivé. Régénère-le sur le site." }, { status: 404 });
-  // Un seul transport pilote un code de jumelage : Luna Desktop a priorité.
-  // L'ancien plugin Lua est refusé tant que le pont desktop est vivant, pour
-  // ne jamais exécuter deux fois la même commande en file d'attente.
-  const desktopPoll = (input.studioVersion ?? "").includes("LunaDesktop");
-  const desktopStored = (connection.studioVersion ?? "").includes("LunaDesktop");
-  if (!desktopPoll && desktopStored && isAlive(connection)) {
-    return Response.json({
-      ok: false,
-      error: "Luna Desktop pilote déjà ce code de jumelage. Désactive le plugin LunaStudio.lua dans Studio pour éviter deux contrôleurs.",
-    }, { status: 409 });
-  }
+  // Seul Luna Desktop pilote les codes de jumelage via son pont MCP local.
   await heartbeat(connection.id, { placeName: input.placeName ?? null, placeId: typeof input.placeId === "number" ? input.placeId : null, studioVersion: input.studioVersion ?? null });
   if (input.logs?.length) await pushLogs(connection.id, input.logs);
   if (Math.random() < 0.05) await pruneOldLogs();
@@ -832,7 +914,7 @@ export async function studioPoll(request: Request): Promise<Response> {
 }
 
 export async function studioResult(request: Request): Promise<Response> {
-  const raw = await readPluginBody(request);
+  const raw = await readRequestJson(request);
   if (raw instanceof Response) return raw;
   const parsed = z.object({
     pairingCode: pairing, commandId: z.string().min(5).max(64), ok: z.boolean(),
@@ -846,7 +928,7 @@ export async function studioResult(request: Request): Promise<Response> {
   if (input.result && typeof input.result === "object" && !Array.isArray(input.result)) Object.assign(payload, input.result);
   else if (input.result !== undefined && input.result !== null) payload.valeur = input.result;
   if (input.erreur) payload.erreur = input.erreur;
-  // Le plugin peut répondre ok=true avec succes=false (commande refusée par Studio).
+  // Le pont peut répondre ok=true avec succes=false (commande refusée par Studio).
   const ok = input.ok && payload.succes !== false;
   const found = await completeCommand(connection.id, input.commandId, ok, payload);
   if (!found) return Response.json({ ok: false, error: "Commande inconnue." }, { status: 404 });
@@ -854,7 +936,7 @@ export async function studioResult(request: Request): Promise<Response> {
 }
 
 export async function studioLogs(request: Request): Promise<Response> {
-  const raw = await readPluginBody(request);
+  const raw = await readRequestJson(request);
   if (raw instanceof Response) return raw;
   const parsed = z.object({ pairingCode: pairing, logs: z.array(logEntry).min(1).transform((v) => v.slice(-60)) }).safeParse(raw);
   if (!parsed.success) return Response.json({ ok: false, error: firstIssueMessage(parsed.error) }, { status: 400 });
@@ -863,9 +945,3 @@ export async function studioLogs(request: Request): Promise<Response> {
   return Response.json({ ok: true, count: await pushLogs(connection.id, parsed.data.logs) });
 }
 
-export async function studioPlugin(request: Request): Promise<Response> {
-  const origin = new URL(request.url).searchParams.get("origin") ?? undefined;
-  return new Response(buildStudioPluginSource(origin), {
-    headers: { "Content-Type": "text/plain; charset=utf-8", "Content-Disposition": 'attachment; filename="LunaStudio.lua"', "Cache-Control": "no-store" },
-  });
-}

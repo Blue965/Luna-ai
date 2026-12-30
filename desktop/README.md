@@ -33,9 +33,8 @@ native et la relie aux serveurs **MCP locaux de Roblox Studio et de Blender**.
   d'outil MCP générique après plan (`blender_outil`, qui refuse
   `execute_blender_code*`) et de `blender_executer_python` pour le code Python
   libre après plan + confirmation locale ;
-- si l'ancien plugin Lua `LunaStudio.lua` sonde le même code de jumelage,
-  Luna Desktop a priorité et le serveur refuse le plugin pour éviter toute
-  double exécution ;
+- l'ancien plugin Lua `LunaStudio.lua` a été retiré : Luna Desktop est le
+  seul transport accepté pour piloter Roblox Studio et Blender ;
 - aucune clé API ni secret n'est embarqué dans l'application ; l'IA et les
   modèles restent côté serveur Luna ;
 - l'origine distante autorisée par l'ACL Tauri est uniquement

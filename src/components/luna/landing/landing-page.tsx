@@ -1,8 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { Link } from "@tanstack/react-router";
 import {
   ArrowRight,
-  ArrowUp,
   ArrowUpRight,
   Bot,
   Box,
@@ -15,10 +13,9 @@ import {
   Download,
   FileArchive,
   Image as ImageIcon,
-  Infinity as InfinityIcon,
   Layers,
   Loader2,
-  Package,
+  MonitorPlay,
   Pause,
   Play,
   Plug,
@@ -39,10 +36,8 @@ import {
   AccordionItem,
   AccordionTrigger,
 } from "@/components/ui/accordion";
-import { useLunaStore } from "@/hooks/use-luna-store";
 import { SiteHeader, SiteFooter } from "./site-chrome";
-import { useStartLuna, type StartMode } from "./use-start-luna";
-import { DESKTOP_DOWNLOAD_URL } from "@/lib/desktop-download";
+import { DESKTOP_DOWNLOAD_URL, DESKTOP_RELEASE_URL } from "@/lib/desktop-download";
 
 const scripts = {
   "ServerScriptService/DriftService": `-- Calcul du score de dérapage
@@ -140,158 +135,11 @@ const steps = [
   ],
 ];
 
-const HERO_SUGGESTIONS: Record<
-  StartMode,
-  Array<{ label: string; prompt: string }>
-> = {
-  mission: [
-    {
-      label: "Système de pets avec raretés",
-      prompt:
-        "Ajoute un système de pets avec raretés, œufs à éclore et inventaire sauvegardé en DataStore",
-    },
-    {
-      label: "Mini-jeu obby complet",
-      prompt:
-        "Crée un mini-jeu obby complet avec checkpoints, chrono, classement et GUI soignée",
-    },
-    {
-      label: "Boutique Robux sécurisée",
-      prompt:
-        "Construis une boutique de Game Passes avec vérification serveur et interface animée",
-    },
-  ],
-  thumbnail: [
-    {
-      label: "Obby volcanique",
-      prompt:
-        "Obby volcanique : un avatar saute par-dessus la lave avec un coffre au trésor",
-    },
-    {
-      label: "Simulateur de pets",
-      prompt:
-        "Simulateur d'animaux mignons : un œuf géant magique s'ouvre dans des rayons lumineux",
-    },
-    {
-      label: "Tycoon cyberpunk",
-      prompt:
-        "Tycoon cyberpunk néon : des bâtiments violets et cyan sous une lune géante",
-    },
-  ],
-  ugc: [
-    {
-      label: "Ailes de cristal",
-      prompt:
-        "Ailes de cristal translucides bleu cyan et violet avec un halo irisé",
-    },
-    {
-      label: "Hoodie cyberpunk",
-      prompt:
-        "Hoodie cyberpunk sombre avec bandes néon violettes et capuche lumineuse",
-    },
-    {
-      label: "Bébé dragon",
-      prompt:
-        "Bébé dragon violet mignon aux ailes cyan et aux cornes dorées",
-    },
-  ],
-};
-
-const MODES: Array<{
-  id: StartMode;
-  label: string;
-  icon: React.ComponentType<{ size?: number }>;
-  placeholder: string;
-}> = [
-  {
-    id: "mission",
-    label: "Agent Luna",
-    icon: Bot,
-    placeholder:
-      "Décris ton idée de jeu ou de script : « Ajoute un système de drift avec compteur à l'écran… »",
-  },
-  {
-    id: "thumbnail",
-    label: "Miniature",
-    icon: ImageIcon,
-    placeholder:
-      "Décris ta miniature Roblox : « Obby volcanique, un avatar saute au-dessus de la lave… »",
-  },
-  {
-    id: "ugc",
-    label: "Item UGC",
-    icon: Package,
-    placeholder:
-      "Décris ton item UGC : « Ailes de cristal cyan et violet, reflets irisés, fond sombre… »",
-  },
-];
-
-const TESTIMONIALS = [
-  {
-    name: "Maëlle R.",
-    role: "Créatrice d'obbys · 1,2 M de visites",
-    color: "from-violet-500 to-fuchsia-500",
-    quote:
-      "Je décris une idée d’obstacle, Luna me sort le script et l’HUD déjà propre. Je passe mes soirées à créer au lieu de déboguer.",
-  },
-  {
-    name: "Yanis B.",
-    role: "Dev Luau · Studio Indigo",
-    color: "from-cyan-500 to-sky-600",
-    quote:
-      "Le plan d’action avant écriture change tout : je vois exactement ce qui va être modifié dans Studio et j’accepte étape par étape.",
-  },
-  {
-    name: "Sofia K.",
-    role: "Designer UGC · 40+ accessoires",
-    color: "from-amber-400 to-orange-500",
-    quote:
-      "Les miniatures et les concepts d’items UGC me font gagner des heures. Je pars d’une idée floue et j’obtiens un visuel publiable.",
-  },
-];
-
-const FAQ_ITEMS = [
-  {
-    q: "Luna AI est-il gratuit ?",
-    a: "Oui. Pendant la bêta ouverte, tu peux créer un compte et utiliser l’Agent Luna, l’Atelier Luau, la Clinique du code et les Créations visuelles sans carte bancaire. Les limites d’utilisation protègent le service contre les abus.",
-  },
-  {
-    q: "Comment Luna agit-il dans mon Roblox Studio ?",
-    a: "Tu installes le plugin officiel Luna, tu colles le code de jumelage affiché dans Paramètres, et ton Studio ouvert devient accessible depuis le site : lecture de l’arborescence, insertion de scripts, modifications multiples avec un seul Undo et lecture de la console après playtest.",
-  },
-  {
-    q: "Les items UGC et les miniatures sont-ils vraiment générés ?",
-    a: "Oui : l’onglet Créations envoie ta description à un modèle de génération d’images et te renvoie une image en 16:9 pour les miniatures de jeux ou en 1:1 pour les items UGC et meshes. Tu peux la télécharger et réutiliser le prompt complet.",
-  },
-  {
-    q: "Que contient l’export .rbxlx ?",
-    a: "L’export produit un fichier de place Roblox XML valide, avec les scripts Luau complets et les primitives du jeu construits par Luna. Aucun asset externe inventé n’est référencé : tu importes le fichier directement dans Studio.",
-  },
-  {
-    q: "Pourquoi Luna affiche-t-il un plan avant d’écrire du code ?",
-    a: "Pour que tu gardes le contrôle. Toute modification dans Studio exige un plan que tu acceptes. Tu peux relire chaque étape, refuser avec un commentaire et laisser Luna s’arrêter proprement sans toucher à ton projet.",
-  },
-  {
-    q: "Mes scripts et mes conversations sont-ils isolés ?",
-    a: "Oui. Chaque conversation et chaque modification Studio est rattachée à ton compte. Les jetons de session sont vérifiés côté serveur, les fichiers exportés ne sont téléchargeables que par leur propriétaire, et aucune clé d’IA n’est exposée au navigateur.",
-  },
-];
-
 /* ------------------------------------------------------------------ */
 /* Hero                                                                */
 /* ------------------------------------------------------------------ */
 
 function Hero() {
-  const { start } = useStartLuna();
-  const [mode, setMode] = useState<StartMode>("mission");
-  const [draft, setDraft] = useState("");
-  const activeMode = MODES.find((m) => m.id === mode) ?? MODES[0];
-  const suggestions = HERO_SUGGESTIONS[mode];
-
-  const submit = (prompt = draft, targetMode = mode) => {
-    start(targetMode, prompt);
-  };
-
   return (
     <section className="relative overflow-hidden pb-16 pt-32 sm:pb-24 sm:pt-40" id="top">
       <div className="site-hero-glow" aria-hidden="true" />
@@ -302,122 +150,177 @@ function Hero() {
             <span className="flex size-5 items-center justify-center rounded-full bg-violet-500/20 text-violet-300">
               <Sparkles size={11} />
             </span>
-            Nouveau · Miniatures de jeux &amp; items UGC générés par IA
+            Nouveau · v0.4.2 — pont Blender MCP
             <span className="hidden text-zinc-500 sm:inline">·</span>
-            <span className="hidden text-violet-300 sm:inline">Bêta ouverte</span>
+            <span className="hidden text-violet-300 sm:inline">Windows x64</span>
           </div>
 
           <h1 className="mt-7 text-balance text-[clamp(38px,6.4vw,72px)] font-semibold leading-[0.98] tracking-[-0.055em] text-white">
-            Ton studio Roblox,
+            Ton studio Roblox et Blender,
             <br />
             <span className="aurora-text">augmenté par l’IA.</span>
           </h1>
 
           <p className="mx-auto mt-6 max-w-2xl text-pretty text-[clamp(15px,1.8vw,18px)] leading-relaxed text-zinc-400">
-            Décris ton idée. Luna écrit le Luau, construit ton jeu dans Roblox
-            Studio via le plugin officiel, génère tes miniatures, tes items UGC
-            et exporte ton place en <span className="text-zinc-200">.rbxlx</span>.
+            Luna Desktop est l’application Windows dédiée : un seul agent IA pour
+            écrire le Luau, construire ton jeu dans Roblox Studio, modeler dans
+            Blender et exporter ton place en <span className="text-zinc-200">.rbxlx</span>.
           </p>
-        </div>
 
-        <div className="hero-composer mx-auto mt-10 max-w-[820px] text-left">
-          <div className="hero-composer-inner">
-            <textarea
-              aria-label="Ta demande pour Luna"
-              placeholder={activeMode.placeholder}
-              maxLength={4000}
-              rows={3}
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              onKeyDown={(e) => {
-                if (
-                  e.key === "Enter" &&
-                  !e.shiftKey &&
-                  !e.nativeEvent.isComposing
-                ) {
-                  e.preventDefault();
-                  submit();
-                }
-              }}
-            />
-            <div className="flex flex-wrap items-center gap-2 pt-2">
-              {MODES.map((item) => {
-                const Icon = item.icon;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    className="mode-chip"
-                    aria-pressed={mode === item.id}
-                    onClick={() => setMode(item.id)}
-                  >
-                    <Icon size={13} />
-                    {item.label}
-                  </button>
-                );
-              })}
-              <span className="flex-1" />
-              <span className="hidden items-center gap-1.5 text-[11.5px] text-zinc-500 sm:inline-flex">
-                <ShieldCheck size={13} />
-                Plan validé avant toute modification
-              </span>
-              <button
-                type="button"
-                className="btn-primary !h-10 !w-10 !p-0"
-                aria-label="Lancer la création avec Luna"
-                onClick={() => submit()}
-              >
-                <ArrowUp size={18} />
-              </button>
-            </div>
+          <div className="mt-9 flex flex-wrap items-center justify-center gap-3">
+            <a
+              href={DESKTOP_DOWNLOAD_URL}
+              target="_blank"
+              rel="noreferrer noopener"
+              className="btn-primary !h-12 !px-6 !text-[14.5px]"
+            >
+              <Download size={17} />
+              Télécharger Luna Desktop 0.4.2
+            </a>
+            <a href="#demo" className="btn-outline !h-12 !px-5">
+              <MonitorPlay size={16} />
+              Voir l’aperçu de l’app
+            </a>
+          </div>
+
+          <div className="mt-7 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-[12.5px] text-zinc-500">
+            <span className="inline-flex items-center gap-1.5">
+              <Check size={14} className="text-emerald-400" /> Windows 10 / 11
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <Check size={14} className="text-emerald-400" /> Ponts MCP Studio &amp; Blender
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <Check size={14} className="text-emerald-400" /> Gratuit pendant la bêta
+            </span>
           </div>
         </div>
 
-        <div className="mx-auto mt-5 flex max-w-[820px] flex-wrap items-center justify-center gap-2">
-          {suggestions.map((item) => (
-            <button
-              key={item.label}
-              type="button"
-              className="suggest-chip"
-              onClick={() => {
-                setDraft(item.prompt);
-                submit(item.prompt);
-              }}
-            >
-              <Sparkles size={12} className="text-violet-300" />
-              {item.label}
-            </button>
-          ))}
-        </div>
-
-        <div className="mt-8 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-[12.5px] text-zinc-500">
-          <span className="inline-flex items-center gap-1.5">
-            <Check size={14} className="text-emerald-400" /> Gratuit pendant la bêta
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <Check size={14} className="text-emerald-400" /> Sans carte bancaire
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <Check size={14} className="text-emerald-400" /> Plugin Studio inclus
-          </span>
-        </div>
-
-        <div className="mt-4 flex justify-center">
-          <a
-            href={DESKTOP_DOWNLOAD_URL}
-            target="_blank"
-            rel="noreferrer noopener"
-            className="glass inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-[12px] text-zinc-300 transition hover:border-violet-400/40 hover:text-white"
-          >
-            <Download size={13} className="text-violet-300" />
-            Télécharger Luna Desktop pour Windows (.exe)
-            <span className="rounded-full bg-violet-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-violet-200">
-              Chat Luna + MCP Studio
-            </span>
-          </a>
-        </div>
+        <ShowcaseWindow />
       </div>
     </section>
+  );
+}
+
+/**
+ * Aperçu visuel de la fenêtre Luna Desktop (statique, aucun appel réseau).
+ * Met en avant le chat, le plan vérifié et l’état des ponts MCP Studio/Blender.
+ */
+function ShowcaseWindow() {
+  return (
+    <div className="mx-auto mt-14 max-w-[1020px]" aria-hidden="true">
+      <div className="desk-frame">
+        <div className="showcase-app">
+          <div className="showcase-titlebar">
+            <span className="showcase-traffic">
+              <i />
+              <i />
+              <i />
+            </span>
+            <span className="showcase-title">
+              <LunaMark className="size-4" /> Luna Desktop
+            </span>
+            <span className="showcase-title-project">Neon Drift · Roblox Studio</span>
+            <span className="showcase-version">v0.4.2</span>
+          </div>
+
+          <div className="showcase-body">
+            <aside className="showcase-side">
+              <button className="showcase-new">
+                <Sparkles size={13} /> Nouvelle mission
+              </button>
+              <div className="showcase-side-label">Espace de travail</div>
+              <div className="showcase-side-item is-active">
+                <Bot size={14} /> Chat Luna
+              </div>
+              <div className="showcase-side-item">
+                <Wand2 size={14} /> Créations visuelles
+              </div>
+              <div className="showcase-side-item">
+                <Code2 size={14} /> Atelier Luau
+              </div>
+              <div className="showcase-side-item">
+                <BrainCircuit size={14} /> Clinique du code
+              </div>
+              <div className="showcase-side-label">Ponts MCP</div>
+              <div className="showcase-bridge is-on">
+                <span className="pulse-dot" />
+                <Plug size={13} /> Roblox Studio
+                <small>connecté</small>
+              </div>
+              <div className="showcase-bridge is-on">
+                <span className="pulse-dot" />
+                <Layers size={13} /> Blender MCP
+                <small>9876</small>
+              </div>
+            </aside>
+
+            <div className="showcase-chat">
+              <div className="showcase-msg is-user">
+                Ajoute un système de drift à ma voiture et crée un décor néon
+                dans Blender.
+              </div>
+              <div className="showcase-msg is-luna">
+                <span className="showcase-msg-head">
+                  <LunaMark className="size-4" /> Luna
+                  <span className="showcase-tag">Plan prêt</span>
+                </span>
+                <p>
+                  J’ai inspecté ton Studio et ta scène Blender. Voici les étapes
+                  que je vais appliquer après ton accord :
+                </p>
+                <ul className="showcase-plan">
+                  <li>
+                    <Check size={13} /> Lire Workspace/Vehicles/DriftCar
+                  </li>
+                  <li>
+                    <Check size={13} /> Créer DriftService + DriftHUD
+                  </li>
+                  <li>
+                    <Check size={13} /> Blender : modéliser le portique néon
+                  </li>
+                  <li>
+                    <CircleDashed size={13} /> Export .rbxlx
+                  </li>
+                </ul>
+                <div className="showcase-actions">
+                  <span className="showcase-accept">
+                    <Check size={13} /> Accepter le plan
+                  </span>
+                  <span className="showcase-refuse">Refuser</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="showcase-rail">
+              <div className="showcase-rail-title">Journal en direct</div>
+              <div className="showcase-rail-item">
+                <Plug size={13} />
+                <span>studio_lire_arborescence</span>
+                <em>ok</em>
+              </div>
+              <div className="showcase-rail-item">
+                <Box size={13} />
+                <span>blender_probe</span>
+                <em>ok</em>
+              </div>
+              <div className="showcase-rail-item">
+                <Code2 size={13} />
+                <span>studio_inserer_scripts</span>
+                <em className="is-run">en cours</em>
+              </div>
+              <div className="showcase-rail-card">
+                <Sparkles size={14} />
+                <div>
+                  <strong>Un seul Undo</strong>
+                  <small>Chaque lot de modifications reste réversible.</small>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -426,8 +329,8 @@ function Hero() {
 /* ------------------------------------------------------------------ */
 
 const STATS = [
-  ["6", "assistants spécialisés dans un seul espace"],
-  ["16:9 · 1:1", "formats natifs pour miniatures et items UGC"],
+  ["0.4.2", "dernière version Windows x64 (.exe)"],
+  ["2 ponts", "MCP locaux : Roblox Studio + Blender"],
   ["1 clic", "export .rbxlx avec scripts et primitives"],
   ["0 clé", "exposée côté navigateur"],
 ];
@@ -480,11 +383,6 @@ function SectionHeading({
 /* ------------------------------------------------------------------ */
 
 function DemoSection() {
-  const user = useLunaStore((s) => s.user);
-  const open = useLunaStore((s) => s.setAuthDialogOpen);
-  const setView = useLunaStore((s) => s.setView);
-  const { start } = useStartLuna();
-  const [draft, setDraft] = useState("");
   const [done, setDone] = useState(4);
   const [playing, setPlaying] = useState(false);
   const mounted = useRef(true);
@@ -513,11 +411,6 @@ function DemoSection() {
     return () => clearTimeout(timer);
   }, [done, playing]);
 
-  const initial = () => {
-    if (user) setView("mission");
-    else open(true);
-  };
-
   const activity = steps
     .slice(0, done + 1)
     .map(([, label, tool, detail], i) => ({
@@ -539,23 +432,23 @@ function DemoSection() {
       <div className="site-shell">
         <div className="flex flex-col items-start justify-between gap-6 lg:flex-row lg:items-end">
           <SectionHeading
-            eyebrow="Démo interactive"
+            eyebrow="Aperçu interactif"
             title={
               <>
                 Un vrai studio, pas une
                 <br className="hidden sm:block" /> simple fenêtre de chat.
               </>
             }
-            lead="L’Agent Luna lit l’arborescence de ton jeu, propose un plan, écrit les scripts dans l’explorateur et affiche la console. Explore la démo ci-dessous sans créer de compte."
+            lead="L’Agent Luna lit l’arborescence de ton jeu, propose un plan, écrit les scripts dans l’explorateur et affiche la console — le tout dans Luna Desktop, avec les ponts MCP Studio et Blender."
           />
           <div className="flex flex-wrap gap-2">
-            <button className="btn-outline" onClick={() => start("mission", "")}>
-              <Bot size={15} />
-              Essayer l’Agent Luna
-            </button>
-            <button className="btn-ghost" onClick={() => start("ugc", "")}>
-              Générer un item UGC <ArrowRight size={14} />
-            </button>
+            <a href={DESKTOP_DOWNLOAD_URL} target="_blank" rel="noreferrer noopener" className="btn-primary">
+              <Download size={15} />
+              Télécharger Luna Desktop
+            </a>
+            <a href="#fonctionnalites" className="btn-ghost">
+              Voir les fonctionnalités <ArrowRight size={14} />
+            </a>
           </div>
         </div>
 
@@ -597,9 +490,6 @@ function DemoSection() {
                       : completed
                         ? "Rejouer la mission"
                         : "Reprendre"}
-                  </button>
-                  <button className="desk-action" onClick={initial}>
-                    {user ? "Ouvrir Luna" : "Connexion"} <ArrowUpRight size={15} />
                   </button>
                 </>
               }
@@ -669,37 +559,6 @@ function DemoSection() {
                       </p>
                     )}
                   </div>
-                  <form
-                    className="sample-prompt"
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      start("mission", draft);
-                    }}
-                  >
-                    <textarea
-                      aria-label="Ta première demande"
-                      placeholder="Décris ton projet Roblox…"
-                      maxLength={4000}
-                      value={draft}
-                      onChange={(e) => setDraft(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (
-                          e.key === "Enter" &&
-                          !e.shiftKey &&
-                          !e.nativeEvent.isComposing
-                        ) {
-                          e.preventDefault();
-                          start("mission", draft);
-                        }
-                      }}
-                    />
-                    <div>
-                      <span>Connexion pour envoyer</span>
-                      <button aria-label="Commencer avec Luna">
-                        <ArrowUp size={17} />
-                      </button>
-                    </div>
-                  </form>
                 </>
               }
               status={
@@ -709,8 +568,8 @@ function DemoSection() {
                     Projet de démonstration
                   </span>
                   <span className="desk-spacer" />
-                  <Link to="/privacy">Confidentialité</Link>
-                  <Link to="/terms">Conditions</Link>
+                  <a href="/privacy">Confidentialité</a>
+                  <a href="/terms">Conditions</a>
                 </>
               }
             />
@@ -718,8 +577,8 @@ function DemoSection() {
         </div>
 
         <p className="mt-4 text-center text-[12px] text-zinc-500">
-          Démo locale : aucune connexion à Roblox Studio n’est effectuée. Le
-          projet Neon Drift et sa console sont simulés.
+          Démo locale : aucune connexion à Roblox Studio ni à Blender n’est
+          effectuée. Le projet Neon Drift et sa console sont simulés.
         </p>
       </div>
     </section>
@@ -731,7 +590,6 @@ function DemoSection() {
 /* ------------------------------------------------------------------ */
 
 function FeaturesSection() {
-  const { start } = useStartLuna();
   return (
     <section id="fonctionnalites" className="relative py-16 sm:py-24">
       <div className="site-hero-glow opacity-40" aria-hidden="true" />
@@ -740,169 +598,141 @@ function FeaturesSection() {
           eyebrow="Tout-en-un"
           title={
             <>
-              Du concept au jeu publié,
-              <br className="hidden sm:block" /> sans changer d’outil.
+              Une app Windows, deux ponts MCP,
+              <br className="hidden sm:block" /> toute ta création au même endroit.
             </>
           }
-          lead="Six briques pensées pour les créateurs Roblox : le code, les visuels, le plugin Studio et l’export, réunis dans un même espace de travail."
+          lead="Luna Desktop réunit l’agent IA, les visuels, l’export .rbxlx et les ponts locaux vers Roblox Studio et Blender — sans plugin Lua à installer."
         />
 
         <div className="mt-12 grid gap-4 lg:grid-cols-3">
-          {/* UGC */}
+          {/* Agent Luna */}
           <article className="feature-card p-6 sm:p-8 lg:col-span-2">
             <div className="grid gap-8 lg:grid-cols-[1.05fr_1fr] lg:items-center">
               <div>
                 <span className="feature-icon">
-                  <Package size={18} />
+                  <BrainCircuit size={18} />
                 </span>
                 <h3 className="mt-5 text-[22px] font-semibold tracking-[-0.03em] text-white sm:text-[26px]">
-                  Items UGC &amp; meshes
+                  Agent Luna + plans vérifiés
                 </h3>
                 <p className="mt-3 max-w-md text-[14px] leading-relaxed text-zinc-400">
-                  Décris un accessoire, un chapeau, une épée ou une créature :
-                  Luna imagine un concept 3D cohérent sur fond studio, prêt à
-                  servir de référence pour ton mesh ou ta fiche UGC.
+                  Un partenaire de dev qui lit ton projet, raisonne, propose un
+                  plan clair et n’écrit rien tant que tu ne l’as pas accepté.
+                  Mode Thinking, consignes apprises et historique de missions.
                 </p>
                 <div className="mt-5 flex flex-wrap gap-2">
-                  <button
-                    className="btn-primary !h-9 !px-4 !text-[12.5px]"
-                    onClick={() =>
-                      start(
-                        "ugc",
-                        "Ailes de cristal translucides bleu cyan et violet avec un halo irisé",
-                      )
-                    }
-                  >
-                    <Wand2 size={14} /> Générer un item UGC
-                  </button>
                   <span className="mode-chip !h-9">
-                    <Layers size={13} /> 1:1 · 4 styles
+                    <Check size={13} /> Plan validé avant toute modification
+                  </span>
+                  <span className="mode-chip !h-9">
+                    <Sparkles size={13} /> Mission Thinking
                   </span>
                 </div>
               </div>
-              <div className="grid grid-cols-2 gap-3">
-                {(["wings", "hoodie", "halo", "dragon"] as const).map((v, i) => (
-                  <div
-                    key={v}
-                    className="gallery-card aspect-square overflow-hidden rounded-2xl"
-                    style={{ transform: `translateY(${i % 2 ? 14 : 0}px)` }}
-                  >
-                    <UgcArt variant={v} />
+              <div className="space-y-2 rounded-xl border border-white/8 bg-black/30 p-3 text-[12px]">
+                {[
+                  ["Lire l’arborescence Studio", true],
+                  ["Créer DriftService", true],
+                  ["Ajouter DriftHUD", true],
+                  ["Modéliser le portique dans Blender", false],
+                ].map(([label, ok]) => (
+                  <div key={String(label)} className="flex items-center gap-2 text-zinc-300">
+                    {ok ? (
+                      <Check size={14} className="text-emerald-400" />
+                    ) : (
+                      <CircleDashed size={14} className="text-violet-300" />
+                    )}
+                    {label}
                   </div>
                 ))}
               </div>
             </div>
           </article>
 
-          {/* Miniatures */}
+          {/* Blender MCP */}
           <article className="feature-card flex flex-col p-6 sm:p-7">
             <span className="feature-icon">
-              <ImageIcon size={18} />
+              <Layers size={18} />
             </span>
             <h3 className="mt-5 text-[20px] font-semibold tracking-[-0.03em] text-white">
-              Miniatures de jeux
+              Blender MCP · nouveauté 0.4.2
             </h3>
             <p className="mt-3 text-[13.5px] leading-relaxed text-zinc-400">
-              Des vignettes 16:9 façon gros catalogue Roblox : composition
-              dynamique, couleurs lisibles et sujet mis en avant en quelques
-              secondes.
+              Luna pilote ta scène Blender via l’add-on Blender MCP (port 9876) et
+              le lanceur « uvx blender-mcp ». Scripts Python relus avant exécution.
             </p>
-            <div className="gallery-card mt-5 aspect-video overflow-hidden rounded-xl">
-              <ThumbArt variant="lava" />
+            <div className="mt-5 rounded-xl border border-white/8 bg-black/30 p-3 font-mono text-[11.5px] text-zinc-300">
+              <div className="text-violet-300">$ uvx blender-mcp</div>
+              <div className="mt-1 text-emerald-300">● Blender MCP connecté · 9876</div>
             </div>
-            <button
-              className="btn-outline mt-5 w-full !h-9 !text-[12.5px]"
-              onClick={() =>
-                start(
-                  "thumbnail",
-                  "Obby volcanique : un avatar saute par-dessus la lave avec un coffre au trésor",
-                )
-              }
-            >
-              <ImageIcon size={14} /> Générer une miniature
-            </button>
+            <a href="#blender" className="btn-ghost mt-4 -ml-2 !h-8 !text-[12.5px] !text-violet-300">
+              Découvrir Blender MCP <ArrowRight size={14} />
+            </a>
           </article>
 
-          {/* Agent Luna */}
-          <article className="feature-card p-6 sm:p-7">
-            <span className="feature-icon">
-              <BrainCircuit size={18} />
-            </span>
-            <h3 className="mt-5 text-[20px] font-semibold tracking-[-0.03em] text-white">
-              Agent Luna + plan d’action
-            </h3>
-            <p className="mt-3 text-[13.5px] leading-relaxed text-zinc-400">
-              Un vrai partenaire de dev : il lit ton projet, raisonne, propose
-              un plan clair et n’écrit rien tant que tu ne l’as pas accepté.
-            </p>
-            <div className="mt-5 space-y-2 rounded-xl border border-white/8 bg-black/30 p-3 text-[12px]">
-              {[
-                ["Lire l’arborescence", true],
-                ["Créer DriftService", true],
-                ["Ajouter DriftHUD", false],
-              ].map(([label, ok]) => (
-                <div key={String(label)} className="flex items-center gap-2 text-zinc-300">
-                  {ok ? (
-                    <Check size={14} className="text-emerald-400" />
-                  ) : (
-                    <CircleDashed size={14} className="text-violet-300" />
-                  )}
-                  {label}
-                </div>
-              ))}
-            </div>
-            <button
-              className="btn-ghost mt-4 -ml-2 !h-8 !text-[12.5px] !text-violet-300"
-              onClick={() => start("mission", "")}
-            >
-              Ouvrir la conversation <ArrowRight size={14} />
-            </button>
-          </article>
-
-          {/* Plugin Studio */}
+          {/* Studio MCP */}
           <article className="feature-card p-6 sm:p-7">
             <span className="feature-icon">
               <Plug size={18} />
             </span>
             <h3 className="mt-5 text-[20px] font-semibold tracking-[-0.03em] text-white">
-              Plugin Roblox Studio officiel
+              Pont Roblox Studio MCP
             </h3>
             <p className="mt-3 text-[13.5px] leading-relaxed text-zinc-400">
-              Jumelage par code, puis Luna travaille dans ton Studio ouvert :
-              hiérarchie, insertion de scripts, multi-édition avec un seul Undo
-              et lecture de la console.
+              Lecture de la hiérarchie et des scripts, insertion groupée,
+              multi-édition exacte avec un seul Undo, console et playtests —
+              pilotés en local par Luna Desktop.
             </p>
-            <div className="mt-5 flex items-center gap-3 rounded-xl border border-emerald-400/20 bg-emerald-400/[0.06] px-3.5 py-3">
-              <span className="pulse-dot" />
-              <div className="flex-1">
-                <small className="block text-[10.5px] uppercase tracking-widest text-emerald-300/80">
-                  Code de jumelage
-                </small>
-                <strong className="font-mono text-[15px] tracking-[0.18em] text-white">
-                  LUNA-7F3K
-                </strong>
-              </div>
-              <ShieldCheck size={18} className="text-emerald-400" />
-            </div>
-            <a
-              href="/api/public/plugin"
-              className="btn-ghost mt-4 -ml-2 !h-8 !text-[12.5px] !text-violet-300"
-              download
-            >
-              Télécharger le plugin <Download size={14} />
-            </a>
-            <a
-              href={DESKTOP_DOWNLOAD_URL}
-              target="_blank"
-              rel="noreferrer noopener"
-              className="btn-ghost mt-1 -ml-2 !h-8 !text-[12.5px] !text-violet-300"
-              title="Luna Desktop — chat Luna complet dans une app Windows avec pont MCP local vers Roblox Studio"
-            >
-              Luna Desktop (Windows .exe) <Download size={14} />
+            <a href="#studio" className="btn-ghost mt-4 -ml-2 !h-8 !text-[12.5px] !text-violet-300">
+              Découvrir Studio MCP <ArrowRight size={14} />
             </a>
           </article>
 
-          {/* Export rbxlx */}
+          {/* App Windows native */}
+          <article className="feature-card p-6 sm:p-7">
+            <span className="feature-icon">
+              <MonitorPlay size={18} />
+            </span>
+            <h3 className="mt-5 text-[20px] font-semibold tracking-[-0.03em] text-white">
+              Application Windows dédiée
+            </h3>
+            <p className="mt-3 text-[13.5px] leading-relaxed text-zinc-400">
+              Une fenêtre Tauri légère : chat Luna, historique de conversations,
+              Créations visuelles, Atelier Luau et Clinique du code réunis.
+            </p>
+            <div className="mt-5 flex flex-wrap gap-2">
+              {["Tauri 2", "Windows x64", "0.4.2"].map((tag) => (
+                <span key={tag} className="mode-chip !h-8">
+                  <Zap size={12} /> {tag}
+                </span>
+              ))}
+            </div>
+          </article>
+
+          {/* Créations visuelles */}
+          <article className="feature-card p-6 sm:p-7">
+            <span className="feature-icon">
+              <ImageIcon size={18} />
+            </span>
+            <h3 className="mt-5 text-[20px] font-semibold tracking-[-0.03em] text-white">
+              Miniatures &amp; items UGC
+            </h3>
+            <p className="mt-3 text-[13.5px] leading-relaxed text-zinc-400">
+              Des visuels 16:9 pour tes miniatures de jeux et 1:1 pour tes items
+              UGC et meshes, générés à partir d’une simple description.
+            </p>
+            <div className="mt-5 grid grid-cols-2 gap-3">
+              <div className="gallery-card aspect-video overflow-hidden rounded-xl">
+                <ThumbArt variant="lava" />
+              </div>
+              <div className="gallery-card aspect-square overflow-hidden rounded-xl">
+                <UgcArt variant="wings" />
+              </div>
+            </div>
+          </article>
+
+          {/* Export + outils */}
           <article className="feature-card p-6 sm:p-7">
             <span className="feature-icon">
               <FileArchive size={18} />
@@ -913,7 +743,7 @@ function FeaturesSection() {
             <p className="mt-3 text-[13.5px] leading-relaxed text-zinc-400">
               Récupère ton jeu sous forme de place XML valide : scripts Luau
               complets, parties et modèles inclus, aucun asset externe inventé.
-              Tu ouvres le fichier et tu joues.
+              Tu ouvres le fichier dans Studio et tu joues.
             </p>
             <div className="mt-5 flex items-center gap-3 rounded-xl border border-white/8 bg-black/30 px-3.5 py-3 font-mono text-[12px]">
               <FileArchive size={17} className="text-violet-300" />
@@ -922,40 +752,177 @@ function FeaturesSection() {
                 validé
               </span>
             </div>
-            <button
-              className="btn-ghost mt-4 -ml-2 !h-8 !text-[12.5px] !text-violet-300"
-              onClick={() =>
-                start(
-                  "mission",
-                  "Crée un petit jeu d'aventure complet avec GUI, VFX et SFX, puis exporte-le en .rbxlx",
-                )
-              }
-            >
-              Générer un jeu exportable <ArrowRight size={14} />
-            </button>
           </article>
+        </div>
+      </div>
+    </section>
+  );
+}
 
-          {/* Apprentissage & outils */}
-          <article className="feature-card p-6 sm:p-7">
-            <span className="feature-icon">
-              <BrainCircuit size={18} />
+/* ------------------------------------------------------------------ */
+/* Pont Studio MCP                                                     */
+/* ------------------------------------------------------------------ */
+
+const STUDIO_FEATURES = [
+  "Lecture de l’arborescence et des scripts du projet ouvert",
+  "Insertion groupée de scripts et d’objets en un seul Undo",
+  "Multi-édition avec vérification du code source courant et rollback",
+  "Console, logs et playtests déclenchés depuis le chat Luna",
+];
+
+function StudioBridgeSection() {
+  return (
+    <section id="studio" className="relative border-y border-white/8 bg-white/[0.015] py-16 sm:py-24">
+      <div className="site-shell grid items-center gap-10 lg:grid-cols-[1.05fr_0.95fr]">
+        <div>
+          <SectionHeading
+            eyebrow="Roblox Studio MCP"
+            title={
+              <>
+                Ton Studio ouvert,
+                <br className="hidden sm:block" /> piloté par Luna Desktop.
+              </>
+            }
+            lead="Plus de plugin Lua à télécharger ni à mettre à jour. Luna Desktop ouvre un pont MCP local vers Roblox Studio, s’authentifie avec ton code de jumelage personnel et attend ton accord avant chaque modification."
+          />
+          <ul className="mt-7 space-y-3">
+            {STUDIO_FEATURES.map((feature) => (
+              <li key={feature} className="flex items-start gap-3 text-[13.5px] leading-relaxed text-zinc-300">
+                <Check size={16} className="mt-0.5 shrink-0 text-emerald-400" />
+                {feature}
+              </li>
+            ))}
+          </ul>
+          <div className="mt-8 flex flex-wrap gap-3">
+            <a href={DESKTOP_DOWNLOAD_URL} target="_blank" rel="noreferrer noopener" className="btn-primary">
+              <Download size={15} /> Télécharger Luna Desktop
+            </a>
+            <a href="#faq" className="btn-outline">
+              Voir la FAQ <ArrowRight size={14} />
+            </a>
+          </div>
+        </div>
+
+        <div className="feature-card p-5 sm:p-6">
+          <div className="flex items-center justify-between text-[12px] text-zinc-400">
+            <span className="inline-flex items-center gap-2">
+              <span className="pulse-dot" /> Studio MCP connecté
             </span>
-            <h3 className="mt-5 text-[20px] font-semibold tracking-[-0.03em] text-white">
-              Apprentissage, Thinking &amp; outils dev
-            </h3>
-            <p className="mt-3 text-[13.5px] leading-relaxed text-zinc-400">
-              Atelier Luau pour générer un script propre, Clinique du code pour
-              corriger une erreur Output, mode Thinking et consignes apprises
-              pour pousser Luna au maximum.
-            </p>
-            <div className="mt-5 flex flex-wrap gap-2">
-              {["Atelier Luau", "Clinique", "Thinking", "Luna Learning"].map((tag) => (
-                <span key={tag} className="mode-chip !h-8">
-                  <Code2 size={12} /> {tag}
-                </span>
-              ))}
+            <span className="font-mono text-zinc-500">LUNA-7F3K</span>
+          </div>
+          <div className="mt-4 space-y-3 font-mono text-[11.5px]">
+            <div className="rounded-xl border border-white/8 bg-black/30 p-3">
+              <div className="text-zinc-500"># lecture du projet</div>
+              <div className="mt-1 text-zinc-200">studio_lire_arborescence</div>
+              <div className="mt-1 text-emerald-300">
+                → Workspace/Vehicles/DriftCar · 42 objets
+              </div>
             </div>
-          </article>
+            <div className="rounded-xl border border-emerald-400/20 bg-emerald-400/[0.05] p-3">
+              <div className="text-zinc-500"># plan accepté par l’utilisateur</div>
+              <div className="mt-1 text-zinc-200">studio_inserer_scripts</div>
+              <div className="mt-1 text-emerald-300">
+                → 2 scripts insérés · 1 Undo disponible
+              </div>
+            </div>
+            <div className="rounded-xl border border-white/8 bg-black/30 p-3">
+              <div className="text-zinc-500"># vérification</div>
+              <div className="mt-1 text-zinc-200">studio_logs</div>
+              <div className="mt-1 text-zinc-400">→ 0 erreur · playtest prêt</div>
+            </div>
+          </div>
+          <div className="mt-4 flex items-center gap-3 rounded-xl border border-white/8 bg-black/30 px-3.5 py-3 text-[12px] text-zinc-400">
+            <ShieldCheck size={16} className="text-violet-300" />
+            Chaque action passe par un plan accepté ou une revue explicite.
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Pont Blender MCP                                                    */
+/* ------------------------------------------------------------------ */
+
+const BLENDER_FEATURES = [
+  "Inspection de la scène, des objets et des matériaux ouverts dans Blender",
+  "Création et modification de géométrie, lumières, caméras et matériaux",
+  "Scripts Python relus avant exécution avec reçu anti-rejeu",
+  "Outils blender_* exposés à l’agent dans le même chat que Roblox Studio",
+];
+
+function BlenderBridgeSection() {
+  return (
+    <section id="blender" className="relative py-16 sm:py-24">
+      <div className="site-hero-glow opacity-40" aria-hidden="true" />
+      <div className="site-shell relative z-10 grid items-center gap-10 lg:grid-cols-[0.95fr_1.05fr]">
+        <div className="feature-card p-5 sm:p-6 lg:order-1">
+          <div className="flex items-center justify-between text-[12px] text-zinc-400">
+            <span className="inline-flex items-center gap-2">
+              <span className="pulse-dot" /> Blender MCP · port 9876
+            </span>
+            <span className="rounded-full border border-violet-400/30 bg-violet-500/10 px-2 py-0.5 text-[10.5px] font-semibold uppercase tracking-wider text-violet-200">
+              Nouveau
+            </span>
+          </div>
+          <div className="mt-4 rounded-xl border border-white/8 bg-black/30 p-3 font-mono text-[11.5px]">
+            <div className="text-zinc-500"># lancer le serveur MCP Blender</div>
+            <div className="mt-1 text-violet-300">$ uvx blender-mcp</div>
+            <div className="mt-1 text-emerald-300">MCP Blender en écoute sur 127.0.0.1:9876</div>
+          </div>
+          <div className="mt-3 rounded-xl border border-white/8 bg-black/30 p-3 font-mono text-[11.5px]">
+            <div className="text-zinc-500"># demande dans le chat Luna</div>
+            <div className="mt-1 text-zinc-200">
+              « Crée un portique néon cyan au-dessus de la piste et ajoute une
+              caméra cinématique. »
+            </div>
+            <div className="mt-2 text-zinc-400">
+              blender_probe → blender_call_tool
+            </div>
+            <div className="mt-1 text-emerald-300">
+              → 1 objet créé · matériau émissif ajouté · scène sauvegardée
+            </div>
+          </div>
+          <div className="mt-4 flex items-center gap-3 rounded-xl border border-white/8 bg-black/30 px-3.5 py-3 text-[12px] text-zinc-400">
+            <ShieldCheck size={16} className="text-violet-300" />
+            Le code Python libre est affiché, relu et approuvé localement avant exécution.
+          </div>
+        </div>
+
+        <div className="lg:order-2">
+          <SectionHeading
+            eyebrow="Blender MCP"
+            title={
+              <>
+                La 3D aussi,
+                <br className="hidden sm:block" /> directement depuis Luna.
+              </>
+            }
+            lead="Branche Blender sur Luna Desktop avec l’add-on Blender MCP et le lanceur uvx. L’agent peut lire ta scène, proposer un plan puis créer ou ajuster tes modèles et tes matériaux sans quitter le chat."
+          />
+          <ol className="mt-7 space-y-3">
+            <li className="flex gap-3 text-[13.5px] leading-relaxed text-zinc-300">
+              <span className="step-number mt-0.5">01</span>
+              <span>Installe uv puis lance <code className="rounded bg-white/5 px-1.5 py-0.5 font-mono text-[12px] text-violet-200">uvx blender-mcp</code>.</span>
+            </li>
+            <li className="flex gap-3 text-[13.5px] leading-relaxed text-zinc-300">
+              <span className="step-number mt-0.5">02</span>
+              <span>Dans Blender, active l’add-on <strong className="text-zinc-100">Blender MCP</strong> (port 9876).</span>
+            </li>
+            <li className="flex gap-3 text-[13.5px] leading-relaxed text-zinc-300">
+              <span className="step-number mt-0.5">03</span>
+              <span>Ouvre le panneau Blender de Luna Desktop : le pont passe au vert et les outils <code className="rounded bg-white/5 px-1.5 py-0.5 font-mono text-[12px] text-violet-200">blender_*</code> sont disponibles.</span>
+            </li>
+          </ol>
+          <ul className="mt-6 space-y-3">
+            {BLENDER_FEATURES.map((feature) => (
+              <li key={feature} className="flex items-start gap-3 text-[13.5px] leading-relaxed text-zinc-300">
+                <Check size={16} className="mt-0.5 shrink-0 text-emerald-400" />
+                {feature}
+              </li>
+            ))}
+          </ul>
         </div>
       </div>
     </section>
@@ -970,71 +937,26 @@ const THUMB_SHOWCASE: Array<{
   variant: "lava" | "pets" | "tycoon";
   title: string;
   kind: string;
-  prompt: string;
 }> = [
-  {
-    variant: "lava",
-    title: "Lava Leap",
-    kind: "Obby",
-    prompt:
-      "Obby volcanique : un avatar saute par-dessus la lave avec un coffre au trésor",
-  },
-  {
-    variant: "pets",
-    title: "Pet Haven",
-    kind: "Simulateur",
-    prompt:
-      "Simulateur d'animaux mignons : un œuf géant magique s'ouvre dans des rayons lumineux",
-  },
-  {
-    variant: "tycoon",
-    title: "Neon Tycoon",
-    kind: "Tycoon",
-    prompt:
-      "Tycoon cyberpunk néon : des bâtiments violets et cyan sous une lune géante",
-  },
+  { variant: "lava", title: "Lava Leap", kind: "Obby" },
+  { variant: "pets", title: "Pet Haven", kind: "Simulateur" },
+  { variant: "tycoon", title: "Neon Tycoon", kind: "Tycoon" },
 ];
 
 const UGC_SHOWCASE: Array<{
   variant: "wings" | "hoodie" | "halo" | "dragon";
   title: string;
   tag: string;
-  prompt: string;
 }> = [
-  {
-    variant: "wings",
-    title: "Ailes de cristal",
-    tag: "Dos · Épique",
-    prompt:
-      "Ailes de cristal translucides bleu cyan et violet avec un halo irisé",
-  },
-  {
-    variant: "hoodie",
-    title: "Hoodie Neon",
-    tag: "Vêtement · Rare",
-    prompt:
-      "Hoodie cyberpunk sombre avec bandes néon violettes et capuche lumineuse",
-  },
-  {
-    variant: "halo",
-    title: "Couronne solaire",
-    tag: "Tête · Légendaire",
-    prompt:
-      "Couronne de cristal dorée avec pointes lumineuses et joyaux cyan",
-  },
-  {
-    variant: "dragon",
-    title: "Bébé dragon",
-    tag: "Compagnon · Épique",
-    prompt:
-      "Bébé dragon violet mignon aux ailes cyan et aux cornes dorées",
-  },
+  { variant: "wings", title: "Ailes de cristal", tag: "Dos · Épique" },
+  { variant: "hoodie", title: "Hoodie Neon", tag: "Vêtement · Rare" },
+  { variant: "halo", title: "Couronne solaire", tag: "Tête · Légendaire" },
+  { variant: "dragon", title: "Bébé dragon", tag: "Compagnon · Épique" },
 ];
 
 function CreationsShowcase() {
-  const { start } = useStartLuna();
   return (
-    <section id="creations" className="relative py-16 sm:py-24">
+    <section id="creations" className="relative border-y border-white/8 bg-white/[0.015] py-16 sm:py-24">
       <div className="site-shell">
         <div className="flex flex-col items-start justify-between gap-6 lg:flex-row lg:items-end">
           <SectionHeading
@@ -1045,12 +967,12 @@ function CreationsShowcase() {
                 <br className="hidden sm:block" /> de cliquer.
               </>
             }
-            lead="Miniatures de jeux et concepts d’items UGC générés à la demande. Choisis une inspiration, ajuste le prompt et télécharge ton image."
+            lead="Miniatures de jeux et concepts d’items UGC générés depuis l’onglet Créations de Luna Desktop. Choisis une inspiration, ajuste le prompt et télécharge ton image."
           />
-          <button className="btn-primary" onClick={() => start("thumbnail", "")}>
+          <a href={DESKTOP_DOWNLOAD_URL} target="_blank" rel="noreferrer noopener" className="btn-primary">
             <Wand2 size={15} />
-            Ouvrir le studio visuel
-          </button>
+            Essayer dans Luna Desktop
+          </a>
         </div>
 
         <div className="mt-12">
@@ -1062,12 +984,7 @@ function CreationsShowcase() {
           </div>
           <div className="grid gap-4 md:grid-cols-3">
             {THUMB_SHOWCASE.map((item) => (
-              <button
-                key={item.variant}
-                type="button"
-                className="gallery-card aspect-video text-left"
-                onClick={() => start("thumbnail", item.prompt)}
-              >
+              <div key={item.variant} className="gallery-card aspect-video text-left">
                 <ThumbArt variant={item.variant} />
                 <span className="gallery-overlay flex items-end justify-between gap-3 text-left">
                   <span>
@@ -1078,11 +995,11 @@ function CreationsShowcase() {
                       {item.title}
                     </strong>
                   </span>
-                  <span className="flex size-8 shrink-0 items-center justify-center rounded-full border border-white/15 bg-white/10 text-white transition-colors group-hover:bg-violet-500">
+                  <span className="flex size-8 shrink-0 items-center justify-center rounded-full border border-white/15 bg-white/10 text-white">
                     <ArrowUpRight size={15} />
                   </span>
                 </span>
-              </button>
+              </div>
             ))}
           </div>
         </div>
@@ -1096,12 +1013,7 @@ function CreationsShowcase() {
           </div>
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
             {UGC_SHOWCASE.map((item) => (
-              <button
-                key={item.variant}
-                type="button"
-                className="gallery-card aspect-square text-left"
-                onClick={() => start("ugc", item.prompt)}
-              >
+              <div key={item.variant} className="gallery-card aspect-square text-left">
                 <UgcArt variant={item.variant} />
                 <span className="gallery-overlay block text-left">
                   <small className="block text-[10px] font-semibold uppercase tracking-[0.14em] text-cyan-300">
@@ -1111,7 +1023,7 @@ function CreationsShowcase() {
                     {item.title}
                   </strong>
                 </span>
-              </button>
+              </div>
             ))}
           </div>
         </div>
@@ -1126,19 +1038,19 @@ function CreationsShowcase() {
 
 const HOW_STEPS = [
   {
-    icon: Sparkles,
-    title: "Décris ton idée",
-    text: "Un script, un jeu complet, une miniature ou un item UGC : écris simplement ce que tu veux obtenir, en français.",
-  },
-  {
-    icon: ClipboardList,
-    title: "Luna planifie",
-    text: "L’agent inspecte ton projet Studio, propose un plan d’action détaillé et attend ton accord avant d’écrire.",
+    icon: Download,
+    title: "Télécharge Luna Desktop",
+    text: "Récupère l’exécutable Windows x64 v0.4.2, lance-le et connecte-toi à ton compte Luna.",
   },
   {
     icon: Plug,
-    title: "Luna construit dans Studio",
-    text: "Le plugin officiel insère les scripts, met à jour l’interface et vérifie la console. Un seul Undo pour tout annuler.",
+    title: "Branche Studio et Blender",
+    text: "Luna Desktop rejoint ton Roblox Studio via le pont MCP et Blender via l’add-on Blender MCP.",
+  },
+  {
+    icon: ClipboardList,
+    title: "Décris, valide le plan",
+    text: "L’agent inspecte ta scène, propose un plan détaillé et n’applique rien sans ton accord.",
   },
   {
     icon: FileArchive,
@@ -1149,12 +1061,12 @@ const HOW_STEPS = [
 
 function HowItWorks() {
   return (
-    <section className="relative border-y border-white/8 bg-white/[0.015] py-16 sm:py-24">
+    <section className="relative py-16 sm:py-24">
       <div className="site-shell">
         <SectionHeading
           eyebrow="Comment ça marche"
           title="Quatre étapes, zéro friction."
-          lead="Pas de configuration complexe ni de jargon : tu parles à Luna, Luna s’occupe du reste dans ton Studio."
+          lead="Pas de plugin Lua ni de configuration complexe : tu télécharges Luna Desktop, tu branches tes outils et tu parles à Luna."
           center
         />
         <div className="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -1187,14 +1099,38 @@ function HowItWorks() {
 /* Avis                                                                */
 /* ------------------------------------------------------------------ */
 
+const TESTIMONIALS = [
+  {
+    name: "Maëlle R.",
+    role: "Créatrice d'obbys · 1,2 M de visites",
+    color: "from-violet-500 to-fuchsia-500",
+    quote:
+      "Je décris une idée d’obstacle, Luna me sort le script et l’HUD déjà propre. Je passe mes soirées à créer au lieu de déboguer.",
+  },
+  {
+    name: "Yanis B.",
+    role: "Dev Luau · Studio Indigo",
+    color: "from-cyan-500 to-sky-600",
+    quote:
+      "Le plan d’action avant écriture change tout : je vois exactement ce qui va être modifié dans Studio et j’accepte étape par étape.",
+  },
+  {
+    name: "Sofia K.",
+    role: "Designer UGC & 3D · 40+ accessoires",
+    color: "from-amber-400 to-orange-500",
+    quote:
+      "Les miniatures, les items UGC et maintenant les scènes Blender me font gagner des heures. Je pars d’une idée floue et j’obtiens un visuel publiable.",
+  },
+];
+
 function Testimonials() {
   return (
-    <section className="relative py-16 sm:py-24">
+    <section className="relative border-t border-white/8 py-16 sm:py-24">
       <div className="site-shell">
         <SectionHeading
           eyebrow="Ils créent avec Luna"
           title="Des créateurs, pas des démos."
-          lead="Obbys, simulateurs, tycoons, boutiques UGC : Luna accompagne les projets de toutes tailles."
+          lead="Obbys, simulateurs, tycoons, boutiques UGC et décors 3D : Luna Desktop accompagne les projets de toutes tailles."
         />
         <div className="mt-12 grid gap-4 md:grid-cols-3">
           {TESTIMONIALS.map((item) => (
@@ -1230,147 +1166,50 @@ function Testimonials() {
 }
 
 /* ------------------------------------------------------------------ */
-/* Tarifs                                                              */
-/* ------------------------------------------------------------------ */
-
-const PLANS = [
-  {
-    name: "Gratuit",
-    price: "0 €",
-    period: "pour toujours",
-    note: "Pour découvrir Luna et construire tes premiers jeux.",
-    featured: false,
-    cta: "Commencer gratuitement",
-    soon: false,
-    features: [
-      "Agent Luna + plans d’action",
-      "Atelier Luau & Clinique du code",
-      "Plugin Roblox Studio officiel",
-      "Export .rbxlx complet",
-      "Créations visuelles à essayer",
-    ],
-  },
-  {
-    name: "Créateur",
-    price: "19 €",
-    period: "par mois",
-    note: "Pour les créateurs qui publient régulièrement.",
-    featured: true,
-    cta: "Bientôt disponible",
-    soon: true,
-    features: [
-      "Tout le plan Gratuit",
-      "Générations visuelles étendues",
-      "File d’attente prioritaire",
-      "Historique et exports illimités",
-      "Accès anticipé aux nouveaux assistants",
-    ],
-  },
-  {
-    name: "Studio",
-    price: "49 €",
-    period: "par mois",
-    note: "Pour les équipes et studios Roblox.",
-    featured: false,
-    cta: "Bientôt disponible",
-    soon: true,
-    features: [
-      "Tout le plan Créateur",
-      "Sièges multiples pour l’équipe",
-      "Quotas et styles personnalisés",
-      "Support prioritaire",
-    ],
-  },
-];
-
-function Pricing() {
-  const { start } = useStartLuna();
-  return (
-    <section id="tarifs" className="relative py-16 sm:py-24">
-      <div className="site-shell">
-        <SectionHeading
-          eyebrow="Tarifs"
-          title="Gratuit pour créer. Simple pour évoluer."
-          lead="La bêta est entièrement gratuite, sans carte bancaire. Les offres payantes arriveront avec des quotas visuels étendus et des fonctionnalités d’équipe."
-          center
-        />
-        <div className="mx-auto mt-12 grid max-w-5xl gap-4 lg:grid-cols-3">
-          {PLANS.map((plan) => (
-            <div
-              key={plan.name}
-              className="price-card"
-              data-featured={plan.featured}
-            >
-              <div className="flex items-center justify-between">
-                <h3 className="text-[14px] font-semibold uppercase tracking-[0.14em] text-zinc-300">
-                  {plan.name}
-                </h3>
-                {plan.featured && (
-                  <span className="rounded-full border border-violet-400/40 bg-violet-500/15 px-2.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-wider text-violet-200">
-                    Recommandé
-                  </span>
-                )}
-              </div>
-              <div className="mt-5 flex items-end gap-2">
-                <strong className="text-[40px] font-semibold leading-none tracking-[-0.05em] text-white">
-                  {plan.price}
-                </strong>
-                <span className="pb-1 text-[12.5px] text-zinc-500">{plan.period}</span>
-              </div>
-              <p className="mt-3 text-[13px] leading-relaxed text-zinc-400">{plan.note}</p>
-              <ul className="mt-6 flex-1 space-y-2.5">
-                {plan.features.map((feature) => (
-                  <li key={feature} className="flex items-start gap-2.5 text-[13px] text-zinc-300">
-                    <Check size={15} className="mt-0.5 shrink-0 text-violet-300" />
-                    {feature}
-                  </li>
-                ))}
-              </ul>
-              <button
-                className={
-                  plan.featured
-                    ? "btn-primary mt-7 w-full"
-                    : "btn-outline mt-7 w-full"
-                }
-                disabled={plan.soon}
-                onClick={() => start("mission", "")}
-              >
-                {plan.soon ? (
-                  <>
-                    <Sparkles size={14} /> {plan.cta}
-                  </>
-                ) : (
-                  <>
-                    {plan.cta} <ArrowRight size={14} />
-                  </>
-                )}
-              </button>
-            </div>
-          ))}
-        </div>
-        <p className="mt-6 text-center text-[12px] text-zinc-500">
-          Les tarifs affichés sont indicatifs pour préparer le lancement. La bêta
-          reste gratuite et aucune somme ne sera débitée sans ton accord.
-        </p>
-      </div>
-    </section>
-  );
-}
-
-/* ------------------------------------------------------------------ */
 /* FAQ                                                                 */
 /* ------------------------------------------------------------------ */
 
+const FAQ_ITEMS = [
+  {
+    q: "Luna Desktop est-il gratuit ?",
+    a: "Oui. Pendant la bêta ouverte, tu peux créer un compte et utiliser l’Agent Luna, l’Atelier Luau, la Clinique du code, les Créations visuelles et les ponts MCP Studio et Blender sans carte bancaire. Les limites d’utilisation protègent le service contre les abus.",
+  },
+  {
+    q: "Comment installer Luna Desktop sur Windows ?",
+    a: "Télécharge l’exécutable Luna-Desktop-0.4.2-windows-x64.exe depuis la dernière release, lance-le puis connecte-toi avec ton compte Luna. L’application se met à jour via ses releases GitHub.",
+  },
+  {
+    q: "Comment Luna se connecte-il à mon Roblox Studio ?",
+    a: "Luna Desktop embarque un pont MCP local. Une fois connecté à ton compte, il rejoint ton Studio ouvert avec ton code de jumelage personnel : lecture de la hiérarchie et des scripts, insertion, multi-édition avec un seul Undo, console et playtests.",
+  },
+  {
+    q: "Le plugin Lua LunaStudio est-il encore nécessaire ?",
+    a: "Non. Le plugin Lua a été retiré : Luna Desktop le remplace entièrement via son pont MCP local, sans fichier à copier dans Studio ni code à mettre à jour.",
+  },
+  {
+    q: "Comment activer Blender MCP ?",
+    a: "Installe uv, lance « uvx blender-mcp », puis active l’add-on Blender MCP dans Blender (port 9876). Ouvre le panneau Blender de Luna Desktop : le pont passe au vert et Luna peut lire ta scène, proposer un plan et appliquer des modifications après ton accord.",
+  },
+  {
+    q: "Que contient l’export .rbxlx ?",
+    a: "L’export produit un fichier de place Roblox XML valide, avec les scripts Luau complets et les primitives du jeu construits par Luna. Aucun asset externe inventé n’est référencé : tu importes le fichier directement dans Studio.",
+  },
+  {
+    q: "Mes scripts et mes conversations sont-ils isolés ?",
+    a: "Oui. Chaque conversation, chaque modification Studio/Blender et chaque export est rattaché à ton compte. Les jetons de session sont vérifiés côté serveur, les fichiers exportés ne sont téléchargeables que par leur propriétaire, et aucune clé d’IA n’est exposée au navigateur.",
+  },
+];
+
 function FaqSection() {
   return (
-    <section id="faq" className="relative py-16 sm:py-24">
+    <section id="faq" className="relative border-t border-white/8 py-16 sm:py-24">
       <div className="site-shell grid gap-10 lg:grid-cols-[0.8fr_1.2fr]">
         <div>
           <span className="site-eyebrow">FAQ</span>
           <h2 className="site-h2 mt-4">Questions fréquentes.</h2>
           <p className="site-lead">
-            Tout ce qu’il faut savoir sur Luna AI, le plugin Roblox Studio et
-            les créations visuelles. Une autre question ?{" "}
+            Tout ce qu’il faut savoir sur Luna Desktop, les ponts MCP Studio et
+            Blender et l’export .rbxlx. Une autre question ?{" "}
             <a
               href="mailto:bonjour@luna-ai.app"
               className="text-violet-300 underline decoration-violet-400/40 underline-offset-4 hover:text-violet-200"
@@ -1408,36 +1247,44 @@ function FaqSection() {
 /* ------------------------------------------------------------------ */
 
 function FinalCta() {
-  const { start } = useStartLuna();
   return (
-    <section className="pb-20 pt-4 sm:pb-28">
+    <section id="telecharger" className="pb-20 pt-4 sm:pb-28">
       <div className="site-shell">
         <div className="cta-panel">
           <div className="site-hero-glow !absolute opacity-60" aria-hidden="true" />
           <div className="relative z-10 mx-auto max-w-2xl">
             <LunaMark className="mx-auto size-12" />
             <h2 className="mt-5 text-balance text-[clamp(28px,4.4vw,46px)] font-semibold leading-[1.04] tracking-[-0.05em] text-white">
-              Ta prochaine idée Roblox mérite
-              <span className="aurora-text"> mieux qu’un nouveau fichier vide.</span>
+              Installe Luna Desktop et
+              <span className="aurora-text"> commence à créer.</span>
             </h2>
             <p className="mx-auto mt-4 max-w-xl text-[14.5px] leading-relaxed text-zinc-400">
-              Rejoins la bêta gratuite et lance ta première création avec Luna
-              en moins d’une minute.
+              Version 0.4.2 pour Windows x64, avec Roblox Studio MCP et Blender MCP
+              intégrés. Gratuit pendant la bêta.
             </p>
             <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
-              <button
+              <a
+                href={DESKTOP_DOWNLOAD_URL}
+                target="_blank"
+                rel="noreferrer noopener"
                 className="btn-primary !h-11 !px-6 !text-[14px]"
-                onClick={() => start("mission", "")}
               >
-                <Sparkles size={16} /> Essayer Luna gratuitement
-              </button>
-              <button
-                className="btn-outline !h-11 !px-5"
-                onClick={() => start("thumbnail", "")}
-              >
-                <ImageIcon size={15} /> Générer une miniature
-              </button>
+                <Download size={16} /> Télécharger Luna Desktop 0.4.2
+              </a>
+              <a href="/desktop" className="btn-outline !h-11 !px-5">
+                Ouvrir dans le navigateur <ArrowUpRight size={15} />
+              </a>
             </div>
+            <p className="mt-4 text-[12px] text-zinc-500">
+              <a
+                href={DESKTOP_RELEASE_URL}
+                target="_blank"
+                rel="noreferrer noopener"
+                className="underline decoration-white/20 underline-offset-4 hover:text-zinc-300"
+              >
+                Notes de version sur GitHub
+              </a>
+            </p>
           </div>
         </div>
       </div>
@@ -1458,10 +1305,11 @@ export function LandingPage() {
         <StatsBand />
         <DemoSection />
         <FeaturesSection />
+        <StudioBridgeSection />
+        <BlenderBridgeSection />
         <CreationsShowcase />
         <HowItWorks />
         <Testimonials />
-        <Pricing />
         <FaqSection />
         <FinalCta />
       </main>

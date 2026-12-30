@@ -118,11 +118,11 @@ export async function runMissionTurn(
   const activity: MissionActivity[] = [];
   const questionnaires: MissionQuestionnaire[] = [];
 
-  // Contexte dynamique : l'état du plugin Studio est injecté à chaque tour.
+  // Contexte dynamique : l'état du pont Studio est injecté à chaque tour.
   const connection = await getAliveForUser(input.userId);
   const studioContext = connection
-    ? `Plugin Roblox Studio : connecté au lieu « ${connection.placeName ?? "inconnu"} » (placeId ${connection.placeId ?? "?"}).`
-    : "Plugin Roblox Studio : NON connecté (les outils studio_* échoueront ; si nécessaire, explique le jumelage via le bouton « Roblox Studio »).";
+    ? `Pont Roblox Studio (Luna Desktop) : connecté au lieu « ${connection.placeName ?? "inconnu"} » (placeId ${connection.placeId ?? "?"}).`
+    : "Pont Roblox Studio : NON connecté (les outils studio_* échoueront ; si nécessaire, explique la connexion via Luna Desktop et le bouton « Roblox Studio »).";
   const blenderContext =
     connection && desktopSupportsBlender(connection.studioVersion)
       ? "Blender MCP : disponible via Luna Desktop (outils blender_* ; mutations après plan accepté, Python libre après confirmation locale)."
@@ -196,6 +196,7 @@ export async function runMissionTurn(
       input.builtinModel,
       input.thinkingMode ?? "standard",
       callbacks.onDelta ? forwardDelta : undefined,
+      { userId: input.userId },
     );
     provider = aiResult.provider;
     demo = aiResult.demo;

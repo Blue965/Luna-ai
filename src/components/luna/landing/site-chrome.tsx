@@ -1,30 +1,18 @@
 import { useEffect, useState } from "react";
-import {
-  ArrowRight,
-  LayoutDashboard,
-  Menu,
-  Sparkles,
-  X,
-} from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import { Download, Menu, Sparkles, X } from "lucide-react";
 import { LunaLogo } from "@/components/luna/logo";
-import { UserAvatar } from "@/components/luna/user-avatar";
-import { useLunaStore } from "@/hooks/use-luna-store";
-import { DESKTOP_DOWNLOAD_URL } from "@/lib/desktop-download";
-import { useOpenAuth, useStartLuna } from "./use-start-luna";
+import { DESKTOP_DOWNLOAD_URL, DESKTOP_RELEASE_URL } from "@/lib/desktop-download";
 
 const NAV_LINKS = [
   { href: "#fonctionnalites", label: "Fonctionnalités" },
-  { href: "#demo", label: "Démo" },
-  { href: "#creations", label: "Créations" },
-  { href: "#tarifs", label: "Tarifs" },
+  { href: "#demo", label: "Aperçu" },
+  { href: "#studio", label: "Studio MCP" },
+  { href: "#blender", label: "Blender MCP" },
   { href: "#faq", label: "FAQ" },
 ];
 
 export function SiteHeader() {
-  const user = useLunaStore((s) => s.user);
-  const setView = useLunaStore((s) => s.setView);
-  const openAuth = useOpenAuth();
-  const { start } = useStartLuna();
   const [scrolled, setScrolled] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
 
@@ -50,7 +38,7 @@ export function SiteHeader() {
         <a
           href="#top"
           className="shrink-0"
-          aria-label="Luna AI — retour en haut de page"
+          aria-label="Luna Desktop — retour en haut de page"
           onClick={closeMenu}
         >
           <LunaLogo className="text-[18px]" markClassName="size-7" />
@@ -68,41 +56,18 @@ export function SiteHeader() {
         </nav>
 
         <div className="ml-auto hidden items-center gap-2 sm:flex">
-          {user ? (
-            <>
-              <button
-                className="btn-ghost"
-                onClick={() => setView("dashboard")}
-              >
-                <LayoutDashboard size={15} />
-                Espace de travail
-              </button>
-              <button
-                className="btn-primary"
-                onClick={() => setView("mission")}
-              >
-                <Sparkles size={15} />
-                Ouvrir Luna
-              </button>
-              <UserAvatar
-                username={user.username}
-                avatarUrl={user.avatarUrl}
-                avatarColor={user.avatarColor}
-                size={34}
-                className="ml-1"
-              />
-            </>
-          ) : (
-            <>
-              <button className="btn-ghost" onClick={openAuth}>
-                Connexion
-              </button>
-              <button className="btn-primary" onClick={() => start("mission")}>
-                Essayer gratuitement
-                <ArrowRight size={15} />
-              </button>
-            </>
-          )}
+          <Link to="/desktop" className="btn-ghost">
+            Ouvrir Luna Desktop
+          </Link>
+          <a
+            href={DESKTOP_DOWNLOAD_URL}
+            target="_blank"
+            rel="noreferrer noopener"
+            className="btn-primary"
+          >
+            <Download size={15} />
+            Télécharger .exe
+          </a>
         </div>
 
         <button
@@ -129,49 +94,22 @@ export function SiteHeader() {
               </a>
             ))}
             <div className="mt-3 flex flex-col gap-2 border-t border-white/8 pt-4">
-              {user ? (
-                <>
-                  <button
-                    className="btn-primary w-full"
-                    onClick={() => {
-                      closeMenu();
-                      setView("mission");
-                    }}
-                  >
-                    <Sparkles size={15} /> Ouvrir Luna
-                  </button>
-                  <button
-                    className="btn-outline w-full"
-                    onClick={() => {
-                      closeMenu();
-                      setView("dashboard");
-                    }}
-                  >
-                    Espace de travail
-                  </button>
-                </>
-              ) : (
-                <>
-                  <button
-                    className="btn-primary w-full"
-                    onClick={() => {
-                      closeMenu();
-                      start("mission");
-                    }}
-                  >
-                    Essayer gratuitement <ArrowRight size={15} />
-                  </button>
-                  <button
-                    className="btn-outline w-full"
-                    onClick={() => {
-                      closeMenu();
-                      openAuth();
-                    }}
-                  >
-                    Connexion
-                  </button>
-                </>
-              )}
+              <a
+                href={DESKTOP_DOWNLOAD_URL}
+                target="_blank"
+                rel="noreferrer noopener"
+                className="btn-primary w-full"
+                onClick={closeMenu}
+              >
+                <Download size={15} /> Télécharger pour Windows
+              </a>
+              <Link
+                to="/desktop"
+                className="btn-outline w-full"
+                onClick={closeMenu}
+              >
+                <Sparkles size={15} /> Ouvrir Luna Desktop
+              </Link>
             </div>
           </div>
         </div>
@@ -182,36 +120,35 @@ export function SiteHeader() {
 
 const FOOTER_COLUMNS: Array<{
   title: string;
-  links: Array<{ label: string; href: string }>;
+  links: Array<{ label: string; href: string; external?: boolean }>;
 }> = [
   {
-    title: "Produit",
+    title: "Luna Desktop",
     links: [
       { label: "Fonctionnalités", href: "#fonctionnalites" },
-      { label: "Démo interactive", href: "#demo" },
-      { label: "Créations UGC & miniatures", href: "#creations" },
-      { label: "Plugin Roblox Studio", href: "#studio" },
-      { label: "Tarifs", href: "#tarifs" },
+      { label: "Aperçu de l’app", href: "#demo" },
+      { label: "Pont Studio MCP", href: "#studio" },
+      { label: "Pont Blender MCP", href: "#blender" },
+      { label: "Questions fréquentes", href: "#faq" },
     ],
   },
   {
-    title: "Outils",
+    title: "Télécharger",
     links: [
-      { label: "Agent Luna", href: "#demo" },
-      { label: "Atelier Luau", href: "#fonctionnalites" },
-      { label: "Clinique du code", href: "#fonctionnalites" },
-      { label: "Apprentissage Luna", href: "#fonctionnalites" },
-      { label: "Export .rbxlx", href: "#fonctionnalites" },
+      {
+        label: "Luna Desktop 0.4.2 (Windows .exe)",
+        href: DESKTOP_DOWNLOAD_URL,
+        external: true,
+      },
+      { label: "Notes de version", href: DESKTOP_RELEASE_URL, external: true },
+      { label: "Ouvrir l’app dans le navigateur", href: "/desktop" },
     ],
   },
   {
     title: "Ressources",
     links: [
-      { label: "Questions fréquentes", href: "#faq" },
-      { label: "Télécharger le plugin", href: "/api/public/plugin" },
-      { label: "Luna Desktop (Windows .exe)", href: DESKTOP_DOWNLOAD_URL },
       { label: "Confidentialité", href: "/privacy" },
-      { label: "Conditions d'utilisation", href: "/terms" },
+      { label: "Conditions d’utilisation", href: "/terms" },
     ],
   },
 ];
@@ -224,12 +161,12 @@ export function SiteFooter() {
           <div>
             <LunaLogo className="text-[19px]" markClassName="size-8" />
             <p className="mt-4 max-w-xs text-[13.5px] leading-relaxed text-zinc-500">
-              L'IA de création pour Roblox Studio : scripts Luau, mondes,
-              miniatures de jeux et items UGC — pensés pour les créateurs.
+              Luna Desktop : l’agent IA pour Roblox Studio et Blender, avec ponts
+              MCP locaux, plans vérifiés et export .rbxlx.
             </p>
             <div className="mt-5 inline-flex items-center gap-2 rounded-full border border-white/8 bg-white/[0.03] px-3 py-1.5 text-[11.5px] text-zinc-400">
               <span className="pulse-dot" />
-              Bêta ouverte · Gratuit pendant le lancement
+              Version 0.4.2 · Windows x64
             </div>
           </div>
 
@@ -241,7 +178,13 @@ export function SiteFooter() {
               <ul className="mt-4 space-y-2.5">
                 {column.links.map((link) => (
                   <li key={link.label}>
-                    <a href={link.href} className="site-footer-link">
+                    <a
+                      href={link.href}
+                      className="site-footer-link"
+                      {...(link.external
+                        ? { target: "_blank", rel: "noreferrer noopener" }
+                        : {})}
+                    >
                       {link.label}
                     </a>
                   </li>
@@ -254,9 +197,9 @@ export function SiteFooter() {
         <div className="mt-12 flex flex-col gap-4 border-t border-white/8 pt-6 text-[12px] leading-relaxed text-zinc-600 md:flex-row md:items-center md:justify-between">
           <p>© {new Date().getFullYear()} Luna AI. Tous droits réservés.</p>
           <p className="max-w-xl md:text-right">
-            Luna AI est un produit indépendant, non affilié à Roblox
-            Corporation. « Roblox », le logo Roblox et « Robux » sont des
-            marques de Roblox Corporation.
+            Luna AI est un produit indépendant, non affilié à Roblox Corporation ni
+            à la Blender Foundation. « Roblox », le logo Roblox et « Robux » sont
+            des marques de Roblox Corporation.
           </p>
         </div>
       </div>

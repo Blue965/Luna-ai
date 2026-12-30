@@ -19,8 +19,14 @@ import { toast } from "sonner";
 import {
   BUILTIN_MODELS,
   DEFAULT_BUILTIN_MODEL,
-  type BuiltinModelId,
+  type ModelBrand,
+  type UserModelId,
 } from "@/lib/types";
+import {
+  USER_PROVIDERS,
+  byokModelLabel,
+  parseByokModelId,
+} from "@/lib/ai-providers";
 
 export function ModelIndicator() {
   const user = useLunaStore((s) => s.user);
@@ -29,13 +35,23 @@ export function ModelIndicator() {
 
   if (!user) return null;
 
-  const builtinModel = user.preferences.builtinModel ?? DEFAULT_BUILTIN_MODEL;
-  const currentModel =
-    BUILTIN_MODELS.find((model) => model.id === builtinModel) ??
-    BUILTIN_MODELS[0];
+  const selectedModel: UserModelId =
+    user.preferences.builtinModel ?? DEFAULT_BUILTIN_MODEL;
+  const builtin = BUILTIN_MODELS.find((model) => model.id === selectedModel);
+  const byok = builtin ? null : parseByokModelId(selectedModel);
+  const currentModel: { id: UserModelId; label: string; brand: ModelBrand } | null =
+    builtin
+      ? { id: builtin.id, label: builtin.label, brand: builtin.brand }
+      : byok
+        ? {
+            id: selectedModel,
+            label: byokModelLabel(selectedModel),
+            brand: USER_PROVIDERS[byok.provider].brand,
+          }
+        : null;
   if (!currentModel) return null;
 
-  const pickBuiltin = async (id: BuiltinModelId) => {
+  const pickBuiltin = async (id: UserModelId) => {
     const preferences = { ...user.preferences, builtinModel: id };
     try {
       const response = await apiFetch("/api/user/preferences", {
@@ -43,11 +59,18 @@ export function ModelIndicator() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(preferences),
       });
-      if (!response.ok) throw new Error();
+      if (!response.ok) {
+        const data = (await response.json().catch(() => null)) as {
+          error?: string;
+        } | null;
+        toast.error(data?.error ?? "Impossible d'enregistrer le modèle.");
+        return;
+      }
       setUser({ ...user, preferences });
-      toast.success(
-        `Modèle Luna : ${BUILTIN_MODELS.find((model) => model.id === id)?.label}`,
-      );
+      const label =
+        BUILTIN_MODELS.find((model) => model.id === id)?.label ??
+        byokModelLabel(id);
+      toast.success(`Modèle Luna : ${label}`);
     } catch {
       toast.error("Impossible d'enregistrer le modèle.");
     }

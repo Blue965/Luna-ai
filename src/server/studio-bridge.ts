@@ -2,14 +2,14 @@
  * Pont Roblox Studio — côté serveur.
  *
  * Roblox Studio n'est pas accessible directement depuis le web : l'utilisateur
- * installe le plugin officiel Luna AI dans Studio. Le plugin sonde ce serveur
+ * pont MCP local de Luna Desktop vers Roblox Studio sonde ce serveur
  * (polling HTTPS simple, aucun port local ouvert) et exécute les commandes
  * reçues : playtest, arborescence du jeu, sortie console…
  *
  * Sécurité :
  * - Chaque compte possède UN code de jumelage (6 caractères) régénérable.
- * - Le plugin s'authentifie avec ce code ; un compte ne voit que ses connexions.
- * - Les commandes sont en file d'attente : le plugin les récupère, les exécute
+ * - Le pont s'authentifie avec ce code ; un compte ne voit que ses connexions.
+ * - Les commandes sont en file d'attente : le pont les récupère, les exécute
  *   et renvoie le résultat (modèle "pull", aucun appel entrant vers la machine
  *   de l'utilisateur — compatible avec tous les réseaux).
  */
@@ -166,7 +166,7 @@ export type StudioCommandType =
 /**
  * Le pont desktop encode les moteurs MCP disponibles dans `studioVersion`,
  * par exemple `LunaDesktop 0.4.2 (MCP) Studio Blender`. Les anciennes versions
- * et le plugin Lua n'annoncent pas Blender.
+ * et l'ancien plugin Lua n'annoncent pas Blender.
  */
 export function desktopSupportsBlender(studioVersion: string | null | undefined): boolean {
   return /\bBlender\b/.test(studioVersion ?? "");

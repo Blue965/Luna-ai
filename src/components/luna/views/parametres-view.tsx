@@ -38,6 +38,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { UserAvatar } from "@/components/luna/user-avatar";
 import { DemoBadge } from "@/components/luna/demo-badge";
+import { ProvidersSettings } from "@/components/luna/providers-settings";
 import { useLunaStore } from "@/hooks/use-luna-store";
 import { toast } from "sonner";
 import { AVATAR_COLORS, preferencesSchema, profileUpdateSchema } from "@/lib/validation";
@@ -495,6 +496,9 @@ export function ParametresView() {
           </div>
         </div>
       </section>
+
+      {/* Fournisseurs IA personnels (BYOK) */}
+      <ProvidersSettings />
 
       {/* Apprentissage personnalisé */}
       <section aria-labelledby="learning-heading" className="mt-5 rounded-xl border border-violet-500/25 bg-zinc-925 p-5">

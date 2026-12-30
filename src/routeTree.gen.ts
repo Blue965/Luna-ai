@@ -26,7 +26,6 @@ import { Route as ApiAiGenerateRouteImport } from './routes/api/ai/generate'
 import { Route as ApiHistoryIndexRouteImport } from './routes/api/history/index'
 import { Route as ApiHistoryIdRouteImport } from './routes/api/history/$id'
 import { Route as ApiPublicLogsRouteImport } from './routes/api/public/logs'
-import { Route as ApiPublicPluginRouteImport } from './routes/api/public/plugin'
 import { Route as ApiPublicPollRouteImport } from './routes/api/public/poll'
 import { Route as ApiPublicResultRouteImport } from './routes/api/public/result'
 import { Route as ApiStudioConnectionRouteImport } from './routes/api/studio/connection'
@@ -34,6 +33,7 @@ import { Route as ApiUserAccountRouteImport } from './routes/api/user/account'
 import { Route as ApiUserLearningRouteImport } from './routes/api/user/learning'
 import { Route as ApiUserPreferencesRouteImport } from './routes/api/user/preferences'
 import { Route as ApiUserProfileRouteImport } from './routes/api/user/profile'
+import { Route as ApiUserProvidersRouteImport } from './routes/api/user/providers'
 import { Route as AuthRobloxCompleteRouteImport } from './routes/auth/roblox/complete'
 import { Route as ApiAiMissionIndexRouteImport } from './routes/api/ai/mission/index'
 import { Route as ApiAiMissionExportRouteImport } from './routes/api/ai/mission/export'
@@ -129,11 +129,6 @@ const ApiPublicLogsRoute = ApiPublicLogsRouteImport.update({
   path: '/api/public/logs',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ApiPublicPluginRoute = ApiPublicPluginRouteImport.update({
-  id: '/api/public/plugin',
-  path: '/api/public/plugin',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const ApiPublicPollRoute = ApiPublicPollRouteImport.update({
   id: '/api/public/poll',
   path: '/api/public/poll',
@@ -167,6 +162,11 @@ const ApiUserPreferencesRoute = ApiUserPreferencesRouteImport.update({
 const ApiUserProfileRoute = ApiUserProfileRouteImport.update({
   id: '/api/user/profile',
   path: '/api/user/profile',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiUserProvidersRoute = ApiUserProvidersRouteImport.update({
+  id: '/api/user/providers',
+  path: '/api/user/providers',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AuthRobloxCompleteRoute = AuthRobloxCompleteRouteImport.update({
@@ -233,7 +233,6 @@ export interface FileRoutesByFullPath {
   '/api/ai/generate': typeof ApiAiGenerateRoute
   '/api/history/$id': typeof ApiHistoryIdRoute
   '/api/public/logs': typeof ApiPublicLogsRoute
-  '/api/public/plugin': typeof ApiPublicPluginRoute
   '/api/public/poll': typeof ApiPublicPollRoute
   '/api/public/result': typeof ApiPublicResultRoute
   '/api/studio/connection': typeof ApiStudioConnectionRoute
@@ -241,6 +240,7 @@ export interface FileRoutesByFullPath {
   '/api/user/learning': typeof ApiUserLearningRoute
   '/api/user/preferences': typeof ApiUserPreferencesRoute
   '/api/user/profile': typeof ApiUserProfileRoute
+  '/api/user/providers': typeof ApiUserProvidersRoute
   '/auth/roblox/complete': typeof AuthRobloxCompleteRoute
   '/api/history/': typeof ApiHistoryIndexRoute
   '/api/ai/mission/export': typeof ApiAiMissionExportRoute
@@ -269,7 +269,6 @@ export interface FileRoutesByTo {
   '/api/ai/generate': typeof ApiAiGenerateRoute
   '/api/history/$id': typeof ApiHistoryIdRoute
   '/api/public/logs': typeof ApiPublicLogsRoute
-  '/api/public/plugin': typeof ApiPublicPluginRoute
   '/api/public/poll': typeof ApiPublicPollRoute
   '/api/public/result': typeof ApiPublicResultRoute
   '/api/studio/connection': typeof ApiStudioConnectionRoute
@@ -277,6 +276,7 @@ export interface FileRoutesByTo {
   '/api/user/learning': typeof ApiUserLearningRoute
   '/api/user/preferences': typeof ApiUserPreferencesRoute
   '/api/user/profile': typeof ApiUserProfileRoute
+  '/api/user/providers': typeof ApiUserProvidersRoute
   '/auth/roblox/complete': typeof AuthRobloxCompleteRoute
   '/api/history': typeof ApiHistoryIndexRoute
   '/api/ai/mission/export': typeof ApiAiMissionExportRoute
@@ -306,7 +306,6 @@ export interface FileRoutesById {
   '/api/ai/generate': typeof ApiAiGenerateRoute
   '/api/history/$id': typeof ApiHistoryIdRoute
   '/api/public/logs': typeof ApiPublicLogsRoute
-  '/api/public/plugin': typeof ApiPublicPluginRoute
   '/api/public/poll': typeof ApiPublicPollRoute
   '/api/public/result': typeof ApiPublicResultRoute
   '/api/studio/connection': typeof ApiStudioConnectionRoute
@@ -314,6 +313,7 @@ export interface FileRoutesById {
   '/api/user/learning': typeof ApiUserLearningRoute
   '/api/user/preferences': typeof ApiUserPreferencesRoute
   '/api/user/profile': typeof ApiUserProfileRoute
+  '/api/user/providers': typeof ApiUserProvidersRoute
   '/auth/roblox/complete': typeof AuthRobloxCompleteRoute
   '/api/history/': typeof ApiHistoryIndexRoute
   '/api/ai/mission/export': typeof ApiAiMissionExportRoute
@@ -344,7 +344,6 @@ export interface FileRouteTypes {
     | '/api/ai/generate'
     | '/api/history/$id'
     | '/api/public/logs'
-    | '/api/public/plugin'
     | '/api/public/poll'
     | '/api/public/result'
     | '/api/studio/connection'
@@ -352,6 +351,7 @@ export interface FileRouteTypes {
     | '/api/user/learning'
     | '/api/user/preferences'
     | '/api/user/profile'
+    | '/api/user/providers'
     | '/auth/roblox/complete'
     | '/api/history/'
     | '/api/ai/mission/export'
@@ -380,7 +380,6 @@ export interface FileRouteTypes {
     | '/api/ai/generate'
     | '/api/history/$id'
     | '/api/public/logs'
-    | '/api/public/plugin'
     | '/api/public/poll'
     | '/api/public/result'
     | '/api/studio/connection'
@@ -388,6 +387,7 @@ export interface FileRouteTypes {
     | '/api/user/learning'
     | '/api/user/preferences'
     | '/api/user/profile'
+    | '/api/user/providers'
     | '/auth/roblox/complete'
     | '/api/history'
     | '/api/ai/mission/export'
@@ -416,7 +416,6 @@ export interface FileRouteTypes {
     | '/api/ai/generate'
     | '/api/history/$id'
     | '/api/public/logs'
-    | '/api/public/plugin'
     | '/api/public/poll'
     | '/api/public/result'
     | '/api/studio/connection'
@@ -424,6 +423,7 @@ export interface FileRouteTypes {
     | '/api/user/learning'
     | '/api/user/preferences'
     | '/api/user/profile'
+    | '/api/user/providers'
     | '/auth/roblox/complete'
     | '/api/history/'
     | '/api/ai/mission/export'
@@ -453,7 +453,6 @@ export interface RootRouteChildren {
   ApiAiGenerateRoute: typeof ApiAiGenerateRoute
   ApiHistoryIdRoute: typeof ApiHistoryIdRoute
   ApiPublicLogsRoute: typeof ApiPublicLogsRoute
-  ApiPublicPluginRoute: typeof ApiPublicPluginRoute
   ApiPublicPollRoute: typeof ApiPublicPollRoute
   ApiPublicResultRoute: typeof ApiPublicResultRoute
   ApiStudioConnectionRoute: typeof ApiStudioConnectionRoute
@@ -461,6 +460,7 @@ export interface RootRouteChildren {
   ApiUserLearningRoute: typeof ApiUserLearningRoute
   ApiUserPreferencesRoute: typeof ApiUserPreferencesRoute
   ApiUserProfileRoute: typeof ApiUserProfileRoute
+  ApiUserProvidersRoute: typeof ApiUserProvidersRoute
   AuthRobloxCompleteRoute: typeof AuthRobloxCompleteRoute
   ApiHistoryIndexRoute: typeof ApiHistoryIndexRoute
   ApiAiMissionExportRoute: typeof ApiAiMissionExportRoute
@@ -594,13 +594,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicLogsRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/public/plugin': {
-      id: '/api/public/plugin'
-      path: '/api/public/plugin'
-      fullPath: '/api/public/plugin'
-      preLoaderRoute: typeof ApiPublicPluginRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/api/public/poll': {
       id: '/api/public/poll'
       path: '/api/public/poll'
@@ -648,6 +641,13 @@ declare module '@tanstack/react-router' {
       path: '/api/user/profile'
       fullPath: '/api/user/profile'
       preLoaderRoute: typeof ApiUserProfileRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/user/providers': {
+      id: '/api/user/providers'
+      path: '/api/user/providers'
+      fullPath: '/api/user/providers'
+      preLoaderRoute: typeof ApiUserProvidersRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/auth/roblox/complete': {
@@ -733,7 +733,6 @@ const rootRouteChildren: RootRouteChildren = {
   ApiAiGenerateRoute: ApiAiGenerateRoute,
   ApiHistoryIdRoute: ApiHistoryIdRoute,
   ApiPublicLogsRoute: ApiPublicLogsRoute,
-  ApiPublicPluginRoute: ApiPublicPluginRoute,
   ApiPublicPollRoute: ApiPublicPollRoute,
   ApiPublicResultRoute: ApiPublicResultRoute,
   ApiStudioConnectionRoute: ApiStudioConnectionRoute,
@@ -741,6 +740,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiUserLearningRoute: ApiUserLearningRoute,
   ApiUserPreferencesRoute: ApiUserPreferencesRoute,
   ApiUserProfileRoute: ApiUserProfileRoute,
+  ApiUserProvidersRoute: ApiUserProvidersRoute,
   AuthRobloxCompleteRoute: AuthRobloxCompleteRoute,
   ApiHistoryIndexRoute: ApiHistoryIndexRoute,
   ApiAiMissionExportRoute: ApiAiMissionExportRoute,

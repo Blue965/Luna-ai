@@ -3,7 +3,8 @@
  * (OpenAI, Google Gemini, Claude, DeepSeek, Qwen, Groq…) et sélection
  * enregistrée sur le compte.
  */
-import { Check, Command as CommandIcon, Sparkles } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Check, Command as CommandIcon, KeyRound, Sparkles } from "lucide-react";
 import {
   Command,
   CommandEmpty,
@@ -21,20 +22,27 @@ import {
 } from "@/components/ui/dialog";
 import { ModelBrandIcon } from "@/components/luna/model-brand-icon";
 import { useLunaStore } from "@/hooks/use-luna-store";
+import { apiFetch } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
 import {
   BUILTIN_MODELS,
   MODEL_BRAND_LABELS,
   isAutoModel,
-  type BuiltinModelId,
   type ModelBrand,
+  type UserModelId,
 } from "@/lib/types";
+import {
+  USER_PROVIDERS,
+  byokModelId,
+  providerModelsFor,
+  type UserProviderPublic,
+} from "@/lib/ai-providers";
 
 export interface ModelPickerDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  builtinModel: BuiltinModelId;
-  onPickBuiltin: (id: BuiltinModelId) => void;
+  builtinModel: UserModelId;
+  onPickBuiltin: (id: UserModelId) => void;
 }
 
 const BRAND_ORDER: ModelBrand[] = [
@@ -69,6 +77,43 @@ export function ModelPickerDialog({
   const availabilityByModel = useLunaStore(
     (state) => state.config?.modelAvailability,
   );
+  const [providers, setProviders] = useState<UserProviderPublic[]>([]);
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const response = await apiFetch("/api/user/providers");
+        if (!response.ok) return;
+        const data = (await response.json().catch(() => null)) as {
+          providers?: UserProviderPublic[];
+        } | null;
+        if (!cancelled) setProviders(data?.providers ?? []);
+      } catch {
+        /* Liste facultative : les modèles intégrés restent disponibles. */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
+
+  const providerModels = providers.flatMap((provider) => {
+    const def = USER_PROVIDERS[provider.provider];
+    return providerModelsFor(provider.provider, provider.model).map((model) => ({
+      id: byokModelId(provider.provider, model.id),
+      label: model.label,
+      recommended: model.recommended,
+      providerId: provider.provider,
+      providerLabel: def.label,
+      brand: def.brand,
+      configuredModel: provider.model,
+      keyHint: provider.keyHint,
+      verified: provider.verified,
+    }));
+  });
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="overflow-hidden gap-0 rounded-2xl border-white/10 bg-[#0c0c15] p-0 text-zinc-100 shadow-2xl shadow-violet-950/60 sm:max-w-[680px] sm:rounded-2xl [&>button]:right-5 [&>button]:top-5 [&>button]:text-zinc-500 [&>button:hover]:text-zinc-100">
@@ -79,7 +124,7 @@ export function ModelPickerDialog({
             </span>
             Palette de modèles IA
             <span className="ml-auto rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 font-mono text-[10px] font-normal text-zinc-500">
-              {BUILTIN_MODELS.length} modèles
+              {BUILTIN_MODELS.length + providerModels.length} modèles
             </span>
           </DialogTitle>
           <DialogDescription className="text-[12px] leading-relaxed text-zinc-500">
@@ -101,6 +146,68 @@ export function ModelPickerDialog({
             <CommandEmpty className="py-10 text-center text-[12.5px] text-zinc-500">
               Aucun modèle ne correspond à cette recherche.
             </CommandEmpty>
+            {providerModels.length > 0 ? (
+              <CommandGroup
+                heading={
+                  <span className="flex items-center gap-1.5">
+                    <KeyRound className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
+                    Tes fournisseurs
+                  </span>
+                }
+                className="mb-1 [&_[cmdk-group-heading]]:flex [&_[cmdk-group-heading]]:items-center [&_[cmdk-group-heading]]:gap-1.5 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:font-mono [&_[cmdk-group-heading]]:text-[10px] [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-[0.16em] [&_[cmdk-group-heading]]:text-cyan-400/80"
+              >
+                {providerModels.map((model) => {
+                  const active = builtinModel === model.id;
+                  const routeSummary = `via ${model.providerLabel} avec ta clé (${model.keyHint})${model.verified ? " · vérifiée" : " · non vérifiée"}`;
+                  const details = `${model.label} (${model.id}) · ${model.providerLabel} · ${routeSummary}`;
+                  return (
+                    <CommandItem
+                      key={model.id}
+                      value={`${model.id} ${model.label} ${model.providerLabel} byok clé personnelle ${model.brand}`}
+                      title={details}
+                      onSelect={() => {
+                        onPickBuiltin(model.id);
+                        onOpenChange(false);
+                      }}
+                      className={cn(
+                        "group flex cursor-pointer items-center !gap-3 !rounded-xl !px-2.5 !py-2.5 text-left outline-none transition-colors",
+                        "data-[selected=true]:!bg-cyan-500/10 data-[selected=true]:!text-zinc-100",
+                        active && "bg-cyan-500/[0.08] ring-1 ring-inset ring-cyan-400/25",
+                      )}
+                    >
+                      <ModelBrandIcon brand={model.brand} size={34} />
+                      <span className="min-w-0 flex-1">
+                        <span className="flex min-w-0 items-center gap-1.5">
+                          <span className="truncate text-[13px] font-medium text-zinc-100">
+                            {model.label}
+                          </span>
+                          <span className="shrink-0 rounded-full border border-cyan-400/20 bg-cyan-500/10 px-1.5 py-px text-[9.5px] font-medium text-cyan-300">
+                            Ta clé
+                          </span>
+                          {model.recommended ? (
+                            <span className="shrink-0 rounded-full border border-violet-400/20 bg-violet-500/10 px-1.5 py-px text-[9.5px] font-medium text-violet-300">
+                              Recommandé
+                            </span>
+                          ) : null}
+                          {active ? (
+                            <Check className="ml-1 h-3 w-3 shrink-0 text-cyan-300" aria-hidden="true" />
+                          ) : null}
+                        </span>
+                        <span className="mt-0.5 block truncate text-[11.5px] text-zinc-500">
+                          {routeSummary}
+                        </span>
+                        <span className="mt-0.5 block truncate font-mono text-[10px] text-zinc-600">
+                          Modèle envoyé : {model.id.split("/").slice(2).join("/")}
+                        </span>
+                      </span>
+                      <span className="hidden shrink-0 rounded-full border border-cyan-400/20 bg-cyan-500/5 px-2 py-0.5 font-mono text-[9.5px] text-cyan-300 sm:inline">
+                        {model.providerLabel}
+                      </span>
+                    </CommandItem>
+                  );
+                })}
+              </CommandGroup>
+            ) : null}
             {MODEL_GROUPS.map(({ brand, models }) => (
               <CommandGroup
                 key={brand}

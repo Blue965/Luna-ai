@@ -6,12 +6,14 @@ import { THINKING_MODES } from "./mission-options";
 import { z } from "zod";
 import { studioPathSchema } from "./studio-tool-validation";
 import {
-  BUILTIN_MODELS,
-  LEGACY_MODEL_ALIASES,
   LUNA_LESSON_MAX_LENGTH,
   LUNA_MAX_LESSONS,
-  normalizeBuiltinModelId,
+  normalizeUserModelId,
 } from "./types";
+import {
+  PROVIDER_MODEL_ID_PATTERN,
+  USER_PROVIDER_IDS,
+} from "./ai-providers";
 
 const SAFE_TEXT = /^[\s\S]*$/; // Autorise les retours à la ligne, validé par longueur.
 
@@ -137,25 +139,57 @@ export type StudioConnectionActionInput = z.infer<
   typeof studioConnectionActionSchema
 >;
 
-const BUILTIN_MODEL_IDS = [
-  ...BUILTIN_MODELS.map((model) => model.id),
-  ...Object.keys(LEGACY_MODEL_ALIASES),
-] as [string, ...string[]];
-
 export const preferencesSchema = z.object({
   defaultLevel: z.enum(["debutant", "intermediaire", "avance"]),
   defaultScriptType: z.enum(["Script", "LocalScript", "ModuleScript"]),
   defaultFocus: z.enum(["general", "securite", "performance", "pedagogique"]),
   detailLevel: z.enum(["concis", "detaille"]),
   reduceMotion: z.boolean(),
-  // Les anciens identifiants sont acceptés puis migrés vers un modèle vérifié.
+  // Les anciens identifiants sont acceptés puis migrés vers un modèle vérifié ;
+  // les identifiants `byok/<fournisseur>/<modèle>` sont validés côté serveur.
   builtinModel: z
-    .enum(BUILTIN_MODEL_IDS)
-    .transform((id) => normalizeBuiltinModelId(id))
-    .refine((id): id is NonNullable<typeof id> => id !== undefined)
+    .string()
+    .max(140)
+    .transform((id) => normalizeUserModelId(id))
+    .refine((id): id is NonNullable<typeof id> => id !== undefined, {
+      message: "Modèle inconnu.",
+    })
     .optional(),
 });
 export type PreferencesInput = z.infer<typeof preferencesSchema>;
+
+/* ------------------------------------------------------------------ */
+/* Fournisseurs IA personnels (BYOK)                                   */
+/* ------------------------------------------------------------------ */
+
+/** Clé API : caractères imprimables sans espace, longueur raisonnable. */
+const API_KEY_PATTERN = /^[\x21-\x7E]{8,300}$/;
+
+export const providerSaveSchema = z.object({
+  provider: z.enum(USER_PROVIDER_IDS),
+  model: z
+    .string()
+    .trim()
+    .regex(
+      PROVIDER_MODEL_ID_PATTERN,
+      "Identifiant de modèle invalide (lettres, chiffres, . _ : / - uniquement).",
+    ),
+  /** Vide ou absent en modification : la clé déjà enregistrée est conservée. */
+  apiKey: z
+    .string()
+    .trim()
+    .max(300, "Clé API trop longue.")
+    .optional()
+    .or(z.literal(""))
+    .refine((value) => !value || API_KEY_PATTERN.test(value), {
+      message: "Clé API invalide (8 caractères minimum, sans espace).",
+    }),
+});
+export type ProviderSaveInput = z.infer<typeof providerSaveSchema>;
+
+export const providerDeleteSchema = z.object({
+  provider: z.enum(USER_PROVIDER_IDS),
+});
 
 /** Apprentissage personnalisé : ajouter une consigne, la retirer ou noter une réponse. */
 export const learningActionSchema = z.discriminatedUnion("action", [

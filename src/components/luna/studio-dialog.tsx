@@ -1,14 +1,14 @@
-
 /**
- * StudioDialog — jumelage du plugin Roblox Studio officiel Luna AI.
+ * StudioDialog — connexion de Luna Desktop au pont MCP local (Studio + Blender).
  *
- * Affiche l'état de connexion, le code de jumelage, le téléchargement du
- * plugin (.lua avec l'URL du site pré-remplie) et les étapes d'installation.
+ * Affiche l'état de la connexion, le code de jumelage utilisé automatiquement
+ * par Luna Desktop et les étapes pour activer les ponts MCP Studio et Blender.
  */
 import { useState } from "react";
 import { Check, Copy, Download, MonitorPlay, RefreshCw, RotateCcw, Unplug } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { DESKTOP_DOWNLOAD_URL } from "@/lib/desktop-download";
 import { cn } from "@/lib/utils";
 import type { StudioConnectionStatus } from "@/lib/types";
 
@@ -23,16 +23,22 @@ export interface StudioDialogProps {
 }
 
 const STEPS: Array<{ title: string; text: string }> = [
-  { title: "Télécharge le plugin", text: "Clique sur « Télécharger LunaStudio.lua » ci-dessous." },
   {
-    title: "Installe-le dans Studio",
-    text: "Roblox Studio → onglet Plugins → bouton « Plugins Folder » : copie le fichier dedans, puis redémarre Studio.",
+    title: "Ouvre Luna Desktop",
+    text: "Télécharge Luna Desktop (Windows) et connecte-toi à ton compte Luna. Le pont MCP démarre tout seul dans l’app.",
   },
   {
-    title: "Colle l'URL et le code",
-    text: "Dans Studio, onglet Plugins → bouton « Luna AI » : colle l'URL du site et ce code de jumelage, puis clique « Connecter ».",
+    title: "Connecte Roblox Studio",
+    text: "Lance le serveur MCP de Studio, puis laisse l’app rejoindre ton Studio ouvert. Le code de jumelage ci-dessous est utilisé automatiquement.",
   },
-  { title: "C'est connecté !", text: "Reviens dans ce chat : le voyant passe au vert et Luna peut lancer des playtests." },
+  {
+    title: "Connecte Blender (optionnel)",
+    text: "Exécute « uvx blender-mcp » et active l’add-on Blender MCP sur le port 9876 : Luna peut alors piloter Blender depuis le même chat.",
+  },
+  {
+    title: "C’est connecté !",
+    text: "Le voyant passe au vert et Luna peut lire ton projet, proposer un plan et appliquer les modifications après ton accord.",
+  },
 ];
 
 export function StudioDialog({
@@ -65,10 +71,10 @@ export function StudioDialog({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-lg text-zinc-50">
             <MonitorPlay className="h-5 w-5 text-violet-400" aria-hidden="true" />
-            Roblox Studio &amp; Luna AI
+            Luna Desktop &amp; ponts MCP
           </DialogTitle>
           <DialogDescription className="text-[13px] text-zinc-400">
-            Roblox Studio : scripts, multi-edit, sélection, console et playtests.
+            Roblox Studio et Blender pilotés depuis Luna Desktop : scripts, multi-édition, console, playtests et scène 3D.
           </DialogDescription>
         </DialogHeader>
 
@@ -94,7 +100,7 @@ export function StudioDialog({
                 ? `Lieu ouvert : ${status.placeName}${status.placeId ? ` (placeId ${status.placeId})` : ""}`
                 : loading
                   ? "Vérification…"
-                  : "Le plugin ne répond pas pour l'instant."}
+                  : "Ouvre Luna Desktop pour connecter ton Studio."}
             </p>
           </div>
           <Button
@@ -128,7 +134,7 @@ export function StudioDialog({
             </Button>
           </div>
           <p className="mt-1.5 text-[11.5px] leading-relaxed text-zinc-500">
-            Ce code est personnel : il donne au plugin l&apos;accès aux commandes Studio de TON compte.
+            Ce code est personnel : il autorise Luna Desktop à piloter les commandes Studio et Blender de TON compte.
             Régénère-le si tu l&apos;as partagé.
           </p>
         </div>
@@ -148,19 +154,20 @@ export function StudioDialog({
           ))}
         </ol>
 
-        {/* Téléchargement + actions */}
+        {/* Actions */}
         <p className="text-xs text-muted-foreground">
-          Retélécharge le plugin pour les nouveaux outils. L’exécution Luau demande aussi ton autorisation dans Studio ; relis le code avant de confirmer.
+          L’exécution de code dans Studio ou Blender demande toujours un plan accepté ; le code libre est relu avant d’être exécuté.
         </p>
         <div className="flex flex-wrap gap-2">
           <Button asChild className="h-9 flex-1 gap-2 bg-violet-600 text-white hover:bg-violet-500">
             <a
-              href={`/api/public/plugin?origin=${encodeURIComponent(pluginOrigin())}`}
-              download="LunaStudio.lua"
-              aria-label="Télécharger le plugin Luna Studio"
+              href={DESKTOP_DOWNLOAD_URL}
+              target="_blank"
+              rel="noreferrer noopener"
+              aria-label="Télécharger Luna Desktop pour Windows"
             >
               <Download className="h-4 w-4" />
-              Télécharger LunaStudio.lua
+              Télécharger Luna Desktop
             </a>
           </Button>
           <Button
@@ -178,7 +185,7 @@ export function StudioDialog({
             onClick={onDisconnect}
             disabled={loading}
             className="h-9 gap-2 border-zinc-700 text-zinc-300 hover:bg-zinc-800"
-            aria-label="Déconnecter le plugin"
+            aria-label="Déconnecter le pont"
           >
             <Unplug className="h-4 w-4" />
             Déconnecter
@@ -187,20 +194,4 @@ export function StudioDialog({
       </DialogContent>
     </Dialog>
   );
-}
-
-/**
- * Le plugin doit joindre l'adresse publique du site : l'aperçu de l'éditeur
- * est protégé et refuserait les requêtes de Studio.
- * On utilise l'origine publiée seulement pour les préviews Lovable ;
- * en développement local on retourne l'origine courante.
- */
-const PUBLISHED_ORIGIN = "https://luna-studio-ai.vercel.app";
-function pluginOrigin(): string {
-  if (typeof window === "undefined") return PUBLISHED_ORIGIN;
-  const { origin, hostname } = window.location;
-  // En développement local ou sur les préviews Lovable, on garde l'origine courante
-  // (au lieu d'utiliser l'origine published qui pointe vers un projet spécifique).
-  if (hostname === "localhost" || hostname.includes("id-preview--") || hostname.includes("lovableproject.com")) return origin;
-  return PUBLISHED_ORIGIN;
 }

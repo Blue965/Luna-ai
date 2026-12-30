@@ -364,7 +364,7 @@ async function toolListerJeux(args: Record<string, unknown>): Promise<ToolOutcom
 }
 
 /* ------------------------------------------------------------------ */
-/* Outils Roblox Studio (via le plugin)                                */
+/* Outils Roblox Studio (via le pont MCP de Luna Desktop)              */
 /* ------------------------------------------------------------------ */
 
 async function toolStudioLogs(
@@ -408,7 +408,7 @@ async function toolStudioPlaytest(
   if (!outcome.ok) {
     const detail =
       outcome.error === "timeout"
-        ? "Le plugin n'a pas répondu (vérifie qu'il est connecté dans Studio)."
+        ? "Le pont Studio n'a pas répondu (vérifie la connexion dans Luna Desktop)."
         : (outcome.error ?? "Échec inconnu.");
     return {
       ok: false,
@@ -450,7 +450,7 @@ async function toolStudioArborescence(connectionId: string): Promise<ToolOutcome
   if (!outcome.ok) {
     const detail =
       outcome.error === "timeout"
-        ? "Le plugin n'a pas répondu (vérifie qu'il est connecté dans Studio)."
+        ? "Le pont Studio n'a pas répondu (vérifie la connexion dans Luna Desktop)."
         : (outcome.error ?? "Échec inconnu.");
     return {
       ok: false,
@@ -477,7 +477,7 @@ async function toolStudioArborescence(connectionId: string): Promise<ToolOutcome
 
 function pluginFailure(outcome: { error?: string }): string {
   return outcome.error === "timeout"
-    ? "Le plugin n'a pas répondu (vérifie qu'il est connecté et à jour dans Studio)."
+    ? "Le pont Studio n'a pas répondu (vérifie la connexion dans Luna Desktop)."
     : (outcome.error ?? "Échec inconnu.");
 }
 
@@ -521,7 +521,7 @@ async function toolStudioRechercher(
     }>;
   };
   if (result.succes === false) {
-    const detail = result.erreur ?? "Recherche refusée par le plugin.";
+    const detail = result.erreur ?? "Recherche refusée par Studio.";
     return {
       ok: false,
       isError: true,
@@ -658,7 +658,7 @@ async function toolStudioAudit(
     analyses?: number;
   };
   if (result.succes === false) {
-    const detail = result.erreur ?? "Audit refusé par le plugin.";
+    const detail = result.erreur ?? "Audit refusé par Studio.";
     return {
       ok: false,
       isError: true,
@@ -732,7 +732,7 @@ async function toolStudioInserer(
   if (!outcome.ok) {
     const detail =
       outcome.error === "timeout"
-        ? "Le plugin n'a pas répondu (vérifie qu'il est connecté et à jour dans Studio)."
+        ? "Le pont Studio n'a pas répondu (vérifie la connexion dans Luna Desktop)."
         : (outcome.error ?? "Échec inconnu.");
     return {
       ok: false,
@@ -1092,7 +1092,7 @@ function blenderResultError(result: {
 
 /**
  * Réalise l'outil demandé. Les outils studio_* vérifient d'abord la connexion
- * vivante du plugin pour produire des erreurs claires.
+ * vivante du pont Studio pour produire des erreurs claires.
  */
 export async function executeMissionTool(
   tool: string,
@@ -1146,11 +1146,11 @@ export async function executeMissionTool(
           outcome = {
             ok: true,
             label: "Vérification de Roblox Studio",
-            detail: "Plugin non connecté.",
+            detail: "Studio non connecté.",
             data: {
               connecte: false,
               message:
-                "Le plugin Roblox Studio n'est pas connecté. Explique à l'utilisateur comment le connecter : bouton « Roblox Studio » dans le chat → télécharger le plugin → coller l'URL et le code de jumelage dans Studio.",
+                "Le pont Roblox Studio n'est pas connecté. Explique à l'utilisateur comment le connecter dans Luna Desktop : bouton « Roblox Studio » dans le chat → ouvrir Luna Desktop et vérifier le panneau Studio.",
             },
           };
         } else {
@@ -1188,11 +1188,11 @@ export async function executeMissionTool(
                 : tool === "studio_logs"
                   ? "Console Studio"
                   : "Arborescence",
-            detail: "Plugin Roblox Studio non connecté.",
+            detail: "Pont Roblox Studio non connecté.",
             data: {
               succes: false,
               erreur:
-                "Le plugin Roblox Studio n'est pas connecté. L'utilisateur doit l'installer et le jumeler (bouton « Roblox Studio » dans le chat).",
+                "Le pont Roblox Studio n'est pas connecté. L'utilisateur doit ouvrir Luna Desktop et connecter Studio (panneau Studio ou bouton « Roblox Studio » dans le chat).",
             },
             isError: true,
           };
@@ -1266,7 +1266,7 @@ export async function executeMissionTool(
                   succes: false,
                   erreur:
                     result.error ??
-                    "Commande refusée ou plugin ancien : retélécharge LunaStudio.lua.",
+                    "Commande refusée : vérifie la connexion Studio dans Luna Desktop.",
                 },
               };
             } else {
@@ -1275,12 +1275,12 @@ export async function executeMissionTool(
                   ? (result.result as Record<string, unknown>)
                   : null;
               const paths = extractPaths(data?.chemins);
-              let detail = "Commande confirmée par le plugin.";
+              let detail = "Commande confirmée par Studio.";
               if (tool === "studio_multi_edit") {
                 detail =
                   paths.length > 0
                     ? `Scripts modifiés : ${truncate(paths.join(" · "), 200)}`
-                    : "Multi-edit confirmé par le plugin.";
+                    : "Multi-edit confirmé par Studio.";
               } else if (tool === "studio_creer_objets") {
                 const created = paths.length > 0 ? paths : extractPaths(parsedData.objets);
                 detail = `${created.length} objet(s) créé(s)${created.length > 0 ? ` : ${truncate(created.slice(0, 4).join(", "), 160)}` : ""}`;
@@ -1356,7 +1356,7 @@ export async function executeMissionTool(
                   detail: result.error ?? "Lot refusé par Studio.",
                   data: {
                     succes: false,
-                    erreur: result.error ?? "Plugin ancien : retélécharge LunaStudio.lua.",
+                    erreur: result.error ?? "Connexion Studio indisponible : vérifie Luna Desktop.",
                   },
                 };
           }
@@ -1383,11 +1383,11 @@ export async function executeMissionTool(
                 : tool === "studio_inspecter"
                   ? "Inspection Studio"
                   : "Audit du lieu",
-            detail: "Plugin Roblox Studio non connecté.",
+            detail: "Pont Roblox Studio non connecté.",
             data: {
               succes: false,
               erreur:
-                "Le plugin Roblox Studio n'est pas connecté. L'utilisateur doit l'installer et le jumeler (bouton « Roblox Studio » dans le chat).",
+                "Le pont Roblox Studio n'est pas connecté. L'utilisateur doit ouvrir Luna Desktop et connecter Studio (panneau Studio ou bouton « Roblox Studio » dans le chat).",
             },
           };
         } else if (tool === "studio_rechercher") {
@@ -1630,7 +1630,7 @@ export async function executeMissionTool(
   return { outcome, activity };
 }
 
-/** Connexion plugin vivante pour un utilisateur. */
+/** Connexion Studio vivante pour un utilisateur. */
 export async function getAliveForUser(userId: string) {
   const connection = await getActiveConnection(userId);
   if (!connection || !isAlive(connection)) return null;

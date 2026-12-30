@@ -3,6 +3,7 @@
  * Aucun import serveur ici — ce fichier est importable côté client.
  */
 import type { DailyCredits } from "./credits";
+import { parseByokModelId, type ByokModelId } from "./ai-providers";
 
 export type AssistantType = "atelier" | "clinique" | "gameplay" | "mission";
 
@@ -39,6 +40,8 @@ export type AiProviderId =
   | "pollinations"
   | "zai"
   | "openai"
+  | "google"
+  | "deepseek"
   | "anthropic"
   | "demo";
 
@@ -532,6 +535,21 @@ export function normalizeBuiltinModelId(
   ];
 }
 
+/** Modèle sélectionnable : modèle intégré (catalogue) ou modèle personnel BYOK. */
+export type UserModelId = BuiltinModelId | ByokModelId;
+
+/**
+ * Valide un modèle enregistré dans les préférences : modèle intégré (avec
+ * migration des anciens IDs) ou modèle `byok/<fournisseur>/<modèle>`.
+ * La présence réelle de la clé du fournisseur est vérifiée côté serveur.
+ */
+export function normalizeUserModelId(value: unknown): UserModelId | undefined {
+  const builtin = normalizeBuiltinModelId(value);
+  if (builtin) return builtin;
+  if (typeof value !== "string") return undefined;
+  return parseByokModelId(value) ? (value as ByokModelId) : undefined;
+}
+
 /** Modèles « Auto » : c'est la passerelle qui choisit le modèle final. */
 const AUTO_MODEL_IDS = new Set<string>([
   "flm/auto:free",
@@ -614,8 +632,8 @@ export interface UserPreferences {
   defaultFocus: ScriptFocus;
   detailLevel: "concis" | "detaille";
   reduceMotion: boolean;
-  /** Modèle Luna intégré choisi pour les générations. */
-  builtinModel?: BuiltinModelId;
+  /** Modèle Luna choisi : modèle intégré ou modèle `byok/…` d'un fournisseur personnel. */
+  builtinModel?: UserModelId;
   /** Consignes personnelles et retours utilisés pour personnaliser les réponses. */
   lunaLearning?: LunaLearning;
   /** Compteur quotidien de crédits IA (champ réservé, géré côté serveur). */
@@ -795,14 +813,14 @@ export interface MissionHistory {
 }
 
 /* ------------------------------------------------------------------ */
-/* Pont Roblox Studio (plugin officiel)                                */
+/* Pont Roblox Studio (MCP via Luna Desktop)                           */
 /* ------------------------------------------------------------------ */
 
 export interface StudioConnectionStatus {
   /** Un code de jumelage existe pour ce compte. */
   configured: boolean;
   pairingCode: string | null;
-  /** Le plugin Studio répond (dernier heartbeat < 30 s). */
+  /** Le pont Studio répond (dernier heartbeat < 30 s). */
   connected: boolean;
   placeName: string | null;
   placeId: number | null;

@@ -28,6 +28,15 @@ import {
   routesForModel,
   type ModelRouteSpec,
 } from "@/server/model-routes";
+import {
+  USER_PROVIDERS,
+  parseByokModelId,
+  type UserProviderId,
+} from "@/lib/ai-providers";
+import {
+  getUserProviderKey,
+  UserProviderError,
+} from "@/server/user-providers";
 
 export interface AiMessage {
   role: "user" | "assistant";
@@ -578,12 +587,90 @@ async function runRoute(
 }
 
 /**
+ * Appelle le modèle personnel de l'utilisateur (`byok/<fournisseur>/<modèle>`)
+ * avec la clé API chiffrée de son compte. Aucun repli vers un autre fournisseur :
+ * la clé et la facturation restent celles de l'utilisateur.
+ */
+async function callUserProvider(
+  parsed: { provider: UserProviderId; model: string },
+  modelId: string,
+  fullSystem: string,
+  messages: AiMessage[],
+  mode: ThinkingMode,
+  onDelta: ((delta: string) => void) | undefined,
+  userId: string | undefined,
+): Promise<AiCallResult> {
+  const def = USER_PROVIDERS[parsed.provider];
+  const label = `${def.label} · ${parsed.model}`;
+  if (!userId) {
+    throw new AiGatewayError(
+      503,
+      `Le modèle « ${label} » utilise ta clé ${def.label}. Connecte-toi pour l'utiliser.`,
+    );
+  }
+  let apiKey: string | null;
+  try {
+    apiKey = await getUserProviderKey(userId, parsed.provider);
+  } catch (error) {
+    if (error instanceof UserProviderError) {
+      throw new AiGatewayError(error.status, error.message);
+    }
+    throw error;
+  }
+  if (!apiKey) {
+    throw new AiGatewayError(
+      503,
+      `Aucune clé ${def.label} enregistrée pour ce compte. Ajoute-la dans Paramètres → Fournisseurs IA, ou choisis un autre modèle.`,
+    );
+  }
+  try {
+    const outcome = await callOpenAiCompatible(
+      def.baseUrl,
+      apiKey,
+      parsed.model,
+      fullSystem,
+      messages,
+      mode,
+      onDelta,
+    );
+    return {
+      content: outcome.content,
+      provider: def.usageProvider,
+      demo: false,
+      model: {
+        requestedModel: modelId,
+        requestedLabel: label,
+        mode: "exact",
+        provider: def.usageProvider,
+        providerLabel: `${def.label} (ta clé)`,
+        sentModel: parsed.model,
+        servedModel: outcome.servedModel,
+        fallback: false,
+      },
+    };
+  } catch (error) {
+    if (
+      error instanceof AiGatewayError &&
+      (error.status === 401 || error.status === 403)
+    ) {
+      throw new AiGatewayError(
+        502,
+        `Clé ${def.label} refusée. Vérifie-la dans Paramètres → Fournisseurs IA.`,
+      );
+    }
+    throw error;
+  }
+}
+
+/**
  * Appelle le modèle choisi dans Luna via une route vérifiée qui le sert
  * réellement. Les erreurs sont propagées pour afficher un message clair :
  * - modèle précis : uniquement des routes qui envoient ce modèle exact
  *   (une autre passerelle peut prendre le relais, le repli est signalé) ;
  * - modèle Auto : la passerelle choisit son modèle, un autre mode Auto peut
- *   prendre le relais (également signalé).
+ *   prendre le relais (également signalé) ;
+ * - modèle `byok/<fournisseur>/<modèle>` : appel direct avec la clé chiffrée
+ *   du compte, sans repli silencieux.
  * Aucun repli silencieux vers un autre modèle n'est effectué.
  */
 export async function callLuna(
@@ -592,6 +679,7 @@ export async function callLuna(
   model: string = GATEWAY_MODEL,
   thinkingMode: ThinkingMode = "standard",
   onDelta?: (delta: string) => void,
+  options: { userId?: string } = {},
 ): Promise<AiCallResult> {
   const fullSystem =
     system +
@@ -601,6 +689,18 @@ export async function callLuna(
       : thinkingMode === "balanced"
         ? "\nVérifie les dépendances utiles à la demande et propose un test concret dans Roblox Studio."
         : "");
+  const byok = parseByokModelId(model);
+  if (byok) {
+    return callUserProvider(
+      byok,
+      model,
+      fullSystem,
+      messages,
+      thinkingMode,
+      onDelta,
+      options.userId,
+    );
+  }
   const requestedLabel =
     BUILTIN_MODELS.find((entry) => entry.id === model)?.label ?? model;
   const allRoutes = routesForModel(model);

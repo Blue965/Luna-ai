@@ -1,7 +1,7 @@
 /**
  * Chat Luna (Mission) — conversation avec outils Roblox réels :
  *   - jeux Roblox publics (pseudo → liste des jeux),
- *   - playtests et console via le plugin Studio officiel (jumelage),
+ *   - playtests et console via le pont Studio MCP de Luna Desktop,
  *   - plans d'action (« plan de match ») acceptés en un clic, avec étapes
  *     mises à jour en direct pendant l'exécution.
  */
@@ -386,7 +386,7 @@ export function MissionView({
     });
   }, []);
 
-  /* -------------------- État du plugin Studio -------------------- */
+  /* -------------------- État du pont Studio -------------------- */
 
   const loadStudioStatus = useCallback(async () => {
     const version = ++connectionVersion.current;
@@ -427,7 +427,7 @@ export function MissionView({
           toast.success(
             action === "regenerate"
               ? "Nouveau code de jumelage généré."
-              : "Plugin déconnecté.",
+              : "Pont Studio déconnecté.",
           );
         } else throw new Error();
       } catch {

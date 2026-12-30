@@ -39,6 +39,8 @@ export const PROVIDER_LABELS: Record<AiProviderId, string> = {
   pollinations: "Pollinations",
   zai: "Z.ai",
   openai: "OpenAI",
+  google: "Google Gemini",
+  deepseek: "DeepSeek",
   anthropic: "Anthropic",
   demo: "Démo",
 };

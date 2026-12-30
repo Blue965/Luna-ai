@@ -3,7 +3,7 @@
  * Les champs inconnus (handoff OAuth desktop, futurs champs) ne sont jamais
  * exposés au client mais sont préservés lors des écritures via mergePreferences.
  */
-import { DEFAULT_PREFERENCES, normalizeBuiltinModelId, type UserPreferences } from "@/lib/types";
+import { DEFAULT_PREFERENCES, normalizeUserModelId, type UserPreferences } from "@/lib/types";
 import { normalizeDailyCredits } from "@/lib/credits";
 import { normalizeLearning } from "@/server/luna-learning";
 
@@ -45,7 +45,7 @@ export function parsePreferences(raw: string | unknown): UserPreferences {
     lunaLearning: normalizeLearning(parsed.lunaLearning),
     credits: normalizeDailyCredits(parsed.credits),
   };
-  const builtinModel = normalizeBuiltinModelId(parsed.builtinModel);
+  const builtinModel = normalizeUserModelId(parsed.builtinModel);
   if (builtinModel) prefs.builtinModel = builtinModel;
   return prefs;
 }

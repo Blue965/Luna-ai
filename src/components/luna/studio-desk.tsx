@@ -252,7 +252,7 @@ export function StudioDesk({
   const nodes = useMemo(() => parseHierarchy(tree), [tree]);
   const selected = nodes.find((n) => n.id === selectedId);
   const script = selected && isScript(selected) ? selected : undefined;
-  // Le plugin résout chaque segment par nom. Une branche homonyme ne permet pas de cibler un script précis.
+  // Le pont Studio résout chaque segment par nom. Une branche homonyme ne permet pas de cibler un script précis.
   const ambiguous =
     script &&
     [script.id, ...script.parents].some((id) => {

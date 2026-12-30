@@ -115,7 +115,7 @@ export function StudioExplorer({
       <div className="desk-tree scrollbar-thin">
         {connect ? (
           <div className="desk-empty">
-            Relie le plugin pour explorer les objets de ton jeu.
+            Connecte Studio dans Luna Desktop pour explorer les objets de ton jeu.
             <button className="desk-action" onClick={connect}>
               Connecter Studio
             </button>
@@ -181,7 +181,7 @@ export function StudioExplorer({
               );
             })}
             {nodes.length >= 420 && (
-              <p className="desk-empty">Aperçu limité par le plugin.</p>
+              <p className="desk-empty">Aperçu limité : Studio non connecté.</p>
             )}
           </>
         )}
