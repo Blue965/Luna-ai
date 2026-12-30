@@ -40,6 +40,8 @@ import {
 } from "@/components/ui/dialog";
 import { UserAvatar } from "@/components/luna/user-avatar";
 import { ModelBrandIcon } from "@/components/luna/model-brand-icon";
+import { ChatGptPlanCard } from "@/components/luna/chatgpt-plan-card";
+import { DESKTOP_DOWNLOAD_URL } from "@/lib/desktop-download";
 import { useDailyCredits } from "@/hooks/use-credits";
 import { useRetryCooldown } from "@/hooks/use-retry-cooldown";
 import { MissionWorkspace } from "@/components/luna/mission-workspace";
@@ -80,6 +82,8 @@ import { DEFAULT_BUILTIN_MODEL, LUNA_LESSON_MAX_LENGTH } from "@/lib/types";
 import { isChatGptModelId } from "@/lib/chatgpt-models";
 import {
   chatGptComplete,
+  chatGptStatus,
+  DesktopUpdateRequired,
   isChatGptUsageLimitError,
   openChatGptUsage,
   type ChatGptCompletionMessage,
@@ -99,6 +103,20 @@ interface MissionEntry {
 const MESSAGE_MARKER_REGEX = /\[\[(PLAN|GAME|QUESTIONS):([^\]]+)\]\]/gi;
 
 const MESSAGE_LIMIT = 4000;
+
+async function postLocalTurn(path: "start" | "step", body: unknown) {
+  const response = await apiFetch(`/api/ai/mission/local/${path}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  }).catch(() => {
+    throw new Error("Serveur Luna injoignable. Vérifie ta connexion et réessaie.");
+  });
+  if (response.status >= 500) {
+    throw new Error("Serveur Luna indisponible. Réessaie dans quelques instants.");
+  }
+  return response;
+}
 
 interface LocalTurnModel {
   id: string;
@@ -411,6 +429,7 @@ export function MissionView({
   const [studioLoading, setStudioLoading] = useState(false);
   const [studioOpen, setStudioOpen] = useState(false);
   const [usageLimitOpen, setUsageLimitOpen] = useState(false);
+  const [reconnectOpen, setReconnectOpen] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const scrollToEnd = useCallback((instant = false) => {
@@ -766,11 +785,12 @@ export function MissionView({
       };
 
       try {
-        const startResponse = await apiFetch("/api/ai/mission/local/start", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(startInput),
-        });
+        const status = await chatGptStatus();
+        const account = status?.accounts.find(item => item.key === status.activeKey);
+        if (!account?.connected || !account.planEnabled) {
+          throw new Error("Reconnecte ton compte ChatGPT pour utiliser ton abonnement.");
+        }
+        const startResponse = await postLocalTurn("start", startInput);
         applyFromResponse(startResponse);
         if (!startResponse.ok) {
           const data = (await startResponse.json().catch(() => null)) as {
@@ -797,20 +817,17 @@ export function MissionView({
               : [],
           );
           const completion = await chatGptComplete({
+            accountKey: account.key,
             model: turn.model.slug,
             system: turn.request.system,
             messages,
             thinkingMode: turn.request.thinkingMode,
           });
-          const stepResponse = await apiFetch("/api/ai/mission/local/step", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              conversationId: turn.conversationId,
-              turnId: turn.turnId,
-              content: completion.content,
-              servedModel: completion.servedModel ?? undefined,
-            }),
+          const stepResponse = await postLocalTurn("step", {
+            conversationId: turn.conversationId,
+            turnId: turn.turnId,
+            content: completion.content,
+            servedModel: completion.servedModel ?? undefined,
           });
           applyFromResponse(stepResponse);
           const stepData = (await stepResponse.json().catch(() => null)) as
@@ -872,6 +889,14 @@ export function MissionView({
         : normalizeDesktopError(error);
     if (isChatGptUsageLimitError(message)) {
       setUsageLimitOpen(true);
+      return;
+    }
+    if (error instanceof DesktopUpdateRequired) {
+      toast.error(message, { action: { label: "Télécharger", onClick: () => window.open(DESKTOP_DOWNLOAD_URL, "_blank", "noopener") } });
+      return;
+    }
+    if (/reconnecte ton compte|aucun compte ChatGPT actif/i.test(message)) {
+      toast.error(message, { action: { label: "Reconnecter ChatGPT", onClick: () => setReconnectOpen(true) } });
       return;
     }
     toast.error(message || fallback);
@@ -982,6 +1007,7 @@ export function MissionView({
               : "Erreur réseau. Réessaie.",
           );
           setEntries((prev) => prev.filter((e) => e.id !== streamId));
+          setInput((draft) => draft || wireMessage);
         } else {
           toast.error("Erreur réseau. Réessaie.");
           setEntries((prev) =>
@@ -1638,6 +1664,15 @@ export function MissionView({
         onRegenerate={() => void studioAction("regenerate")}
         onDisconnect={() => void studioAction("disconnect")}
       />
+      <Dialog open={reconnectOpen} onOpenChange={setReconnectOpen}>
+        <DialogContent className="max-h-[85vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Reconnecter ChatGPT</DialogTitle>
+            <DialogDescription>Une fois le compte connecté, ferme cette fenêtre pour reprendre ton message.</DialogDescription>
+          </DialogHeader>
+          <ChatGptPlanCard />
+        </DialogContent>
+      </Dialog>
       <Dialog open={usageLimitOpen} onOpenChange={setUsageLimitOpen}>
         <DialogContent className="border-zinc-800 bg-zinc-950 sm:max-w-md">
           <DialogHeader>
@@ -1647,8 +1682,7 @@ export function MissionView({
             </DialogTitle>
             <DialogDescription className="text-[12.5px] leading-relaxed text-zinc-400">
               Ton abonnement ChatGPT a atteint sa limite d&apos;utilisation pour
-              le moment. Aucun crédit Luna n&apos;a été dépensé pour cette
-              tentative. Tu peux suivre ton utilisation ou attendre le
+              le moment. Tu peux suivre ton utilisation ou attendre le
               rétablissement de ton quota, ou continuer avec les crédits Luna et
               un autre modèle.
             </DialogDescription>

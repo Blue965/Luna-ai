@@ -28,8 +28,10 @@ import {
 } from "@/components/ui/dialog";
 import { ModelBrandIcon } from "@/components/luna/model-brand-icon";
 import { setCachedChatGptModels } from "@/lib/chatgpt-models";
+import { DESKTOP_DOWNLOAD_URL } from "@/lib/desktop-download";
 import {
   cancelChatGptSignIn,
+  DesktopUpdateRequired,
   chatGptListModels,
   chatGptSetActive,
   chatGptSignIn,
@@ -59,6 +61,7 @@ export function ChatGptPlanCard() {
   const [status, setStatus] = useState<ChatGptStatus | null>(null);
   const [models, setModels] = useState<ChatGptModel[]>([]);
   const [loading, setLoading] = useState(true);
+  const [needsUpdate, setNeedsUpdate] = useState(false);
   const [busy, setBusy] = useState<BusyAction | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [welcomeOpen, setWelcomeOpen] = useState(false);
@@ -79,6 +82,7 @@ export function ChatGptPlanCard() {
     setError(null);
     try {
       const next = await chatGptStatus();
+      setNeedsUpdate(false);
       setStatus(next);
       const active =
         next?.accounts.find((account) => account.key === next.activeKey) ??
@@ -96,6 +100,7 @@ export function ChatGptPlanCard() {
         setCachedChatGptModels([]);
       }
     } catch (statusError) {
+      setNeedsUpdate(statusError instanceof DesktopUpdateRequired);
       setError(normalizeDesktopError(statusError));
     } finally {
       setLoading(false);
@@ -254,7 +259,11 @@ export function ChatGptPlanCard() {
           </div>
 
           <div className="flex shrink-0 flex-wrap items-center gap-2">
-            {signInBusy ? (
+            {needsUpdate ? (
+              <Button asChild>
+                <a href={DESKTOP_DOWNLOAD_URL} target="_blank" rel="noreferrer">Mettre à jour Luna Desktop</a>
+              </Button>
+            ) : signInBusy ? (
               <>
                 <Button
                   type="button"
@@ -288,7 +297,7 @@ export function ChatGptPlanCard() {
               <Button
                 type="button"
                 onClick={() => void startSignIn()}
-                disabled={desktop !== true || busy !== null}
+                disabled={desktop !== true || loading || !status || busy !== null}
                 className="h-10 gap-2 bg-black font-semibold text-white ring-1 ring-white/20 hover:bg-zinc-900 disabled:opacity-50"
               >
                 <ModelBrandIcon

@@ -1,4 +1,4 @@
-# Luna Desktop (v0.4.3 — expérience dédiée + ponts MCP Studio & Blender)
+# Luna Desktop (v0.4.4)
 
 Application Windows **Rust + Tauri 2** qui ouvre l'expérience dédiée
 **Luna Desktop** (`https://luna-studio-ai.vercel.app/desktop`) dans une fenêtre
@@ -103,6 +103,19 @@ Windows (macOS est prévu dans le code de résolution du lanceur).
 Version compilée Windows (GitHub Releases) :
 
 <https://github.com/Blue965/Luna-ai/releases/download/desktop-v0.4.3/Luna-Desktop-0.4.3-windows-x64.exe>
+
+Pour publier une nouvelle version, joindre le build Windows à la release
+`desktop-v<VERSION>` sous le nom `Luna-Desktop-<VERSION>-windows-x64.exe`.
+Avant de changer le téléchargement proposé sur le site, lancer depuis la racine :
+
+```powershell
+.\desktop\verify-release.ps1 -Version 0.4.4 -Promote
+```
+
+Le script vérifie la version Windows du binaire local, télécharge le fichier
+public sans authentification et compare les deux empreintes SHA-256. Il met
+à jour `src/lib/desktop-release.json` uniquement si tout correspond. Sans
+`-Promote`, il vérifie la release sans modifier le site.
 
 Depuis la racine du dépôt :
 

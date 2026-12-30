@@ -37,7 +37,7 @@ import {
   AccordionTrigger,
 } from "@/components/ui/accordion";
 import { SiteHeader, SiteFooter } from "./site-chrome";
-import { DESKTOP_DOWNLOAD_URL, DESKTOP_RELEASE_URL } from "@/lib/desktop-download";
+import { DESKTOP_DOWNLOAD_URL, DESKTOP_RELEASE_URL, DESKTOP_VERSION } from "@/lib/desktop-download";
 
 const scripts = {
   "ServerScriptService/DriftService": `-- Calcul du score de dérapage
@@ -150,7 +150,7 @@ function Hero() {
             <span className="flex size-5 items-center justify-center rounded-full bg-violet-500/20 text-violet-300">
               <Sparkles size={11} />
             </span>
-            Nouveau · v0.4.3 — pont Blender MCP
+            Luna Desktop · v{DESKTOP_VERSION}
             <span className="hidden text-zinc-500 sm:inline">·</span>
             <span className="hidden text-violet-300 sm:inline">Windows x64</span>
           </div>
@@ -175,7 +175,7 @@ function Hero() {
               className="btn-primary !h-12 !px-6 !text-[14.5px]"
             >
               <Download size={17} />
-              Télécharger Luna Desktop 0.4.3
+              Télécharger Luna Desktop {DESKTOP_VERSION}
             </a>
             <a href="#demo" className="btn-outline !h-12 !px-5">
               <MonitorPlay size={16} />
@@ -221,7 +221,7 @@ function ShowcaseWindow() {
               <LunaMark className="size-4" /> Luna Desktop
             </span>
             <span className="showcase-title-project">Neon Drift · Roblox Studio</span>
-            <span className="showcase-version">v0.4.3</span>
+            <span className="showcase-version">v{DESKTOP_VERSION}</span>
           </div>
 
           <div className="showcase-body">
@@ -329,7 +329,7 @@ function ShowcaseWindow() {
 /* ------------------------------------------------------------------ */
 
 const STATS = [
-  ["0.4.3", "dernière version Windows x64 (.exe)"],
+  [DESKTOP_VERSION, "dernière version Windows x64 (.exe)"],
   ["2 ponts", "MCP locaux : Roblox Studio + Blender"],
   ["1 clic", "export .rbxlx avec scripts et primitives"],
   ["0 clé", "exposée côté navigateur"],
@@ -656,7 +656,7 @@ function FeaturesSection() {
               <Layers size={18} />
             </span>
             <h3 className="mt-5 text-[20px] font-semibold tracking-[-0.03em] text-white">
-              Blender MCP · nouveauté 0.4.3
+              Blender MCP
             </h3>
             <p className="mt-3 text-[13.5px] leading-relaxed text-zinc-400">
               Luna pilote ta scène Blender via l’add-on Blender MCP (port 9876) et
@@ -702,7 +702,7 @@ function FeaturesSection() {
               Créations visuelles, Atelier Luau et Clinique du code réunis.
             </p>
             <div className="mt-5 flex flex-wrap gap-2">
-              {["Tauri 2", "Windows x64", "0.4.3"].map((tag) => (
+              {["Tauri 2", "Windows x64", DESKTOP_VERSION].map((tag) => (
                 <span key={tag} className="mode-chip !h-8">
                   <Zap size={12} /> {tag}
                 </span>
@@ -1040,7 +1040,7 @@ const HOW_STEPS = [
   {
     icon: Download,
     title: "Télécharge Luna Desktop",
-    text: "Récupère l’exécutable Windows x64 v0.4.3, lance-le et connecte-toi à ton compte Luna.",
+    text: `Récupère l’exécutable Windows x64 v${DESKTOP_VERSION}, lance-le et connecte-toi à ton compte Luna.`,
   },
   {
     icon: Plug,
@@ -1176,7 +1176,7 @@ const FAQ_ITEMS = [
   },
   {
     q: "Comment installer Luna Desktop sur Windows ?",
-    a: "Télécharge l’exécutable Luna-Desktop-0.4.3-windows-x64.exe depuis la dernière release, lance-le puis connecte-toi avec ton compte Luna. L’application se met à jour via ses releases GitHub.",
+    a: `Télécharge l’exécutable Luna-Desktop-${DESKTOP_VERSION}-windows-x64.exe depuis la dernière release, lance-le puis connecte-toi avec ton compte Luna.`,
   },
   {
     q: "Comment Luna se connecte-il à mon Roblox Studio ?",
@@ -1259,7 +1259,7 @@ function FinalCta() {
               <span className="aurora-text"> commence à créer.</span>
             </h2>
             <p className="mx-auto mt-4 max-w-xl text-[14.5px] leading-relaxed text-zinc-400">
-              Version 0.4.3 pour Windows x64, avec Roblox Studio MCP et Blender MCP
+              Version {DESKTOP_VERSION} pour Windows x64, avec Roblox Studio MCP et Blender MCP
               intégrés. Gratuit pendant la bêta.
             </p>
             <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
@@ -1269,7 +1269,7 @@ function FinalCta() {
                 rel="noreferrer noopener"
                 className="btn-primary !h-11 !px-6 !text-[14px]"
               >
-                <Download size={16} /> Télécharger Luna Desktop 0.4.3
+                <Download size={16} /> Télécharger Luna Desktop {DESKTOP_VERSION}
               </a>
               <a href="/desktop" className="btn-outline !h-11 !px-5">
                 Ouvrir dans le navigateur <ArrowUpRight size={15} />

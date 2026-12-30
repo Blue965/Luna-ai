@@ -8,12 +8,19 @@
 import {
   getDesktopInvoke,
   isLunaDesktop,
+  normalizeDesktopError,
   openExternalUrl,
 } from "@/lib/desktop-bridge";
 
 export const CHATGPT_USAGE_URL = "https://chatgpt.com/settings/usage";
 /** Événement fenêtre émis quand les comptes/modèles ChatGPT changent. */
 export const CHATGPT_STATUS_EVENT = "luna:chatgpt-status";
+
+export class DesktopUpdateRequired extends Error {
+  constructor() {
+    super("Mets Luna Desktop à jour pour utiliser ton abonnement ChatGPT.");
+  }
+}
 
 export interface ChatGptAccount {
   key: string;
@@ -72,7 +79,13 @@ function invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> 
       ),
     );
   }
-  return call<T>(command, args);
+  return call<T>(command, args).catch((error: unknown) => {
+    const message = normalizeDesktopError(error);
+    if (/chatgpt_\w+/i.test(message) && /not allowed|not found|unknown command/i.test(message)) {
+      throw new DesktopUpdateRequired();
+    }
+    throw error;
+  });
 }
 
 export function chatGptStatus(): Promise<ChatGptStatus | null> {
@@ -135,7 +148,7 @@ export function openChatGptUsage(): Promise<void> {
 
 /** Vrai si l'erreur renvoyée par le backend correspond à une limite d'usage. */
 export function isChatGptUsageLimitError(message: string): boolean {
-  return /subscription_sharing_usage_limit_exceeded|limite d'utilisation de ton abonnement|chatgpt\.com\/settings\/usage/i.test(
+  return /subscription_sharing_usage_limit_exceeded|limite d'utilisation de ton abonnement/i.test(
     message,
   );
 }

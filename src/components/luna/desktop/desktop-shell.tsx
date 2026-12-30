@@ -25,7 +25,8 @@ import { ModelBrandIcon } from "@/components/luna/model-brand-icon";
 import { creditsStatus } from "@/lib/credits";
 import { isChatGptModelId } from "@/lib/chatgpt-models";
 import { isLunaDesktop } from "@/lib/desktop-bridge";
-import { CHATGPT_STATUS_EVENT, chatGptStatus, openChatGptUsage } from "@/lib/desktop-chatgpt";
+import { CHATGPT_STATUS_EVENT, chatGptStatus, DesktopUpdateRequired, openChatGptUsage } from "@/lib/desktop-chatgpt";
+import { DESKTOP_DOWNLOAD_URL } from "@/lib/desktop-download";
 import { MissionView } from "@/components/luna/views/mission-view";
 import { CreationsView } from "@/components/luna/views/creations-view";
 import { AtelierView } from "@/components/luna/views/atelier-view";
@@ -89,9 +90,10 @@ function groupConversations(items: ConversationSummary[]) {
 
 export function DesktopShell({ user, onProjectChange }: { user: UserProfile; onProjectChange: (name: string) => void }) {
   const [planReady, setPlanReady] = useState(false);
+  const [needsUpdate, setNeedsUpdate] = useState(false);
   const planSelected = isChatGptModelId(user.preferences.builtinModel ?? "");
   useEffect(() => {
-    if (!planSelected || !isLunaDesktop()) {
+    if (!isLunaDesktop()) {
       setPlanReady(false);
       return;
     }
@@ -100,9 +102,15 @@ export function DesktopShell({ user, onProjectChange }: { user: UserProfile; onP
       try {
         const status = await chatGptStatus();
         const active = status?.accounts.find(account => account.key === status.activeKey);
-        if (current) setPlanReady(Boolean(active?.connected && active.planEnabled));
-      } catch {
-        if (current) setPlanReady(false);
+        if (current) {
+          setPlanReady(Boolean(active?.connected && active.planEnabled));
+          setNeedsUpdate(false);
+        }
+      } catch (error) {
+        if (current) {
+          setPlanReady(false);
+          setNeedsUpdate(error instanceof DesktopUpdateRequired);
+        }
       }
     }
     void refresh();
@@ -111,7 +119,7 @@ export function DesktopShell({ user, onProjectChange }: { user: UserProfile; onP
       current = false;
       window.removeEventListener(CHATGPT_STATUS_EVENT, refresh);
     };
-  }, [planSelected, user.id]);
+  }, [user.id]);
   const { signOut } = useClerk();
   const storeView = useLunaStore((s) => s.view);
   const setView = useLunaStore((s) => s.setView);
@@ -421,6 +429,11 @@ export function DesktopShell({ user, onProjectChange }: { user: UserProfile; onP
 
         <div className="dt-sidebar-foot">
           <div className="dt-sidebar-status">
+            {needsUpdate && (
+              <a className="text-xs underline" href={DESKTOP_DOWNLOAD_URL} target="_blank" rel="noreferrer">
+                Mettre à jour Luna Desktop pour ChatGPT
+              </a>
+            )}
             <CreditsPill credits={creditsStatus(user.preferences.credits)} />
             {tab === "mission" && planSelected && planReady && (
               <span className="mwx-chatgpt-usage">

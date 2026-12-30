@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { Download, Menu, Sparkles, X } from "lucide-react";
 import { LunaLogo } from "@/components/luna/logo";
-import { DESKTOP_DOWNLOAD_URL, DESKTOP_RELEASE_URL } from "@/lib/desktop-download";
+import { DESKTOP_DOWNLOAD_URL, DESKTOP_RELEASE_URL, DESKTOP_VERSION } from "@/lib/desktop-download";
 
 const NAV_LINKS = [
   { href: "#fonctionnalites", label: "Fonctionnalités" },
@@ -136,7 +136,7 @@ const FOOTER_COLUMNS: Array<{
     title: "Télécharger",
     links: [
       {
-        label: "Luna Desktop 0.4.3 (Windows .exe)",
+        label: `Luna Desktop ${DESKTOP_VERSION} (Windows .exe)`,
         href: DESKTOP_DOWNLOAD_URL,
         external: true,
       },
@@ -166,7 +166,7 @@ export function SiteFooter() {
             </p>
             <div className="mt-5 inline-flex items-center gap-2 rounded-full border border-white/8 bg-white/[0.03] px-3 py-1.5 text-[11.5px] text-zinc-400">
               <span className="pulse-dot" />
-              Version 0.4.3 · Windows x64
+              Version {DESKTOP_VERSION} · Windows x64
             </div>
           </div>
 
