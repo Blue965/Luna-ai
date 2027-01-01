@@ -225,7 +225,7 @@ export function decodeAnswersMarker(raw: string): MissionAnswers | null {
 
 const QUESTIONS_REGEX = /\[\[QUESTIONS:([^\]]+)\]\]/gi;
 const ANSWERS_REGEX = /\[\[REPONSES:([^\]]+)\]\]/gi;
-const ALL_MARKERS_REGEX = /\[\[(?:PLAN|GAME|QUESTIONS|REPONSES):[^\]]+\]\]/gi;
+const ALL_MARKERS_REGEX = /\[\[(?:PLAN|GAME|QUESTIONS|REPONSES|FICHIERS):[^\]]+\]\]/gi;
 
 export function extractQuestionnaires(content: string): MissionQuestionnaire[] {
   const out: MissionQuestionnaire[] = [];

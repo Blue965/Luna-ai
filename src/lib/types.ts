@@ -788,6 +788,17 @@ export interface GameExportView {
   createdAt: string;
 }
 
+/** Capture d'écran prise par Luna sur la machine de l'utilisateur. */
+export interface ScreenCapture {
+  mimeType: string;
+  /** Data URL PNG affichable directement (jamais persistée en base). */
+  dataUrl: string;
+  width: number;
+  height: number;
+  source: string;
+  label?: string;
+}
+
 /** Réponse de POST /api/ai/mission. */
 export interface MissionChatResponse {
   conversationId: string;
@@ -795,6 +806,8 @@ export interface MissionChatResponse {
   plans: ActionPlanView[];
   activity: MissionActivity[];
   games: GameExportView[];
+  /** Captures d'écran prises pendant ce tour (affichées dans la réponse). */
+  captures?: ScreenCapture[];
   /** Plan en attente d'acceptation s'il y en a un (le plus récent). */
   pendingPlanId: string | null;
   provider: AiProviderId;

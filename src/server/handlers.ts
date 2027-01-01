@@ -37,6 +37,12 @@ import {
 import type { ThinkingMode } from "@/lib/mission-options";
 import { modelAvailability } from "@/server/model-routes";
 import { displayUserContent, encodeAnswersMarker, encodeQuestionnaireMarker, extractAnswerPayloads, parseAnswers } from "@/lib/mission-questions";
+import {
+  buildAttachmentContext,
+  encodeAttachmentsMarker,
+  summarizeAttachments,
+  type MissionAttachment,
+} from "@/lib/mission-attachments";
 import { cleanHistory, conversationPlans } from "@/server/mission-serialize";
 import type { MissionStreamEvent } from "@/lib/mission-stream";
 import { listMissionActivities } from "@/server/mission-activities";
@@ -59,6 +65,20 @@ import type {
   GameplayReply, GenerationResult, MissionChatResponse, MissionHistory, ScriptLevel, UserPreferences,
   StudioConnectionStatus, UserProfile, UserStats,
 } from "@/lib/types";
+
+/** Prépare le marqueur persisté et le contexte modèle des pièces jointes. */
+function prepareMissionAttachments(attachments: MissionAttachment[] | undefined) {
+  const list = attachments ?? [];
+  if (list.length === 0) {
+    return { marker: "", fileContext: "", images: [] as string[] };
+  }
+  const { fileText, images } = buildAttachmentContext(list);
+  return {
+    marker: encodeAttachmentsMarker(summarizeAttachments(list)),
+    fileContext: fileText,
+    images,
+  };
+}
 
 const ASSISTANTS: AssistantType[] = ["mission", "atelier", "clinique", "gameplay"];
 const asAssistant = (v: string): AssistantType => (ASSISTANTS.includes(v as AssistantType) ? (v as AssistantType) : "atelier");
@@ -376,7 +396,18 @@ async function completeTurn(conversationId: string, turnStart: Date, turn: Await
   }
   const plans = await conversationPlans(conversationId);
   const pending = plans.filter((p) => p.status === "proposed").at(-1) ?? null;
-  const response: MissionChatResponse = { conversationId, reply, plans, activity: turn.activity, games: await conversationGameExports(conversationId), pendingPlanId: pending?.id ?? null, provider: turn.provider, demo: turn.demo, model: turn.model };
+  const response: MissionChatResponse = {
+    conversationId,
+    reply,
+    plans,
+    activity: turn.activity,
+    games: await conversationGameExports(conversationId),
+    ...(turn.captures && turn.captures.length > 0 ? { captures: turn.captures } : {}),
+    pendingPlanId: pending?.id ?? null,
+    provider: turn.provider,
+    demo: turn.demo,
+    model: turn.model,
+  };
   return response;
 }
 
@@ -393,8 +424,9 @@ export async function missionPost(request: Request): Promise<Response> {
   const input = parsed.data;
   const rl = limited(`mission:${user.id}`, "messages"); if (rl) return rl;
   const rawMessage = sanitizeUserContent(input.message);
+  const attachments = prepareMissionAttachments(input.attachments);
   const answers = input.answers ? parseAnswers(input.answers) : null;
-  const message = answers ? `${encodeAnswersMarker(answers)}\n${rawMessage}` : rawMessage;
+  const message = `${attachments.marker}${answers ? `${encodeAnswersMarker(answers)}\n${rawMessage}` : rawMessage}`;
   const answeredQuestions = answers != null || extractAnswerPayloads(rawMessage).length > 0;
   const userMessage = displayUserContent(message) || displayUserContent(rawMessage) || rawMessage;
   const questionMode = input.questionMode === true && !answeredQuestions;
@@ -418,7 +450,7 @@ export async function missionPost(request: Request): Promise<Response> {
   if (!wantsMissionStream(request)) {
     let turn;
     try {
-      turn = await runMissionTurn({ userId: user.id, conversationId, history, userMessage, thinkingMode: input.thinkingMode, questionMode, builtinModel, learning: prefs.lunaLearning });
+      turn = await runMissionTurn({ userId: user.id, conversationId, history, userMessage, fileContext: attachments.fileContext, images: attachments.images, thinkingMode: input.thinkingMode, questionMode, builtinModel, learning: prefs.lunaLearning });
     } catch (e) { await refundCredits(user.id, "mission"); return aiError(e); }
     try {
       const response = await finishTurn(conversationId, turnStart, turn, false);
@@ -430,7 +462,7 @@ export async function missionPost(request: Request): Promise<Response> {
     let turn;
     try {
       turn = await runMissionTurn(
-        { userId: user.id, conversationId: conversationId as string, history, userMessage, thinkingMode: input.thinkingMode, questionMode, builtinModel, learning: prefs.lunaLearning },
+        { userId: user.id, conversationId: conversationId as string, history, userMessage, fileContext: attachments.fileContext, images: attachments.images, thinkingMode: input.thinkingMode, questionMode, builtinModel, learning: prefs.lunaLearning },
         {
           onDelta: (text) => send({ type: "delta", text }),
           onActivity: (activity) => send({ type: "activity", activity }),
@@ -650,11 +682,16 @@ export async function missionLocalStart(request: Request): Promise<Response> {
     let planTurnInput: { modelMessage: string; acceptedPlan: boolean } | null = null;
     let userMessageForTurn = "";
     let questionModeForTurn = false;
+    let fileContextForTurn: string | undefined;
+    let imagesForTurn: string[] | undefined;
 
     if (input.kind === "message") {
       const rawMessage = sanitizeUserContent(input.message);
+      const attachments = prepareMissionAttachments(input.attachments);
       const answers = input.answers ? parseAnswers(input.answers) : null;
-      const message = answers ? `${encodeAnswersMarker(answers)}\n${rawMessage}` : rawMessage;
+      const message = `${attachments.marker}${answers ? `${encodeAnswersMarker(answers)}\n${rawMessage}` : rawMessage}`;
+      fileContextForTurn = attachments.fileContext;
+      imagesForTurn = attachments.images;
       const answeredQuestions =
         answers != null || extractAnswerPayloads(rawMessage).length > 0;
       const userMessage =
@@ -727,6 +764,8 @@ export async function missionLocalStart(request: Request): Promise<Response> {
       conversationId,
       history,
       userMessage: userMessageForTurn,
+      fileContext: fileContextForTurn,
+      images: imagesForTurn,
       thinkingMode: input.thinkingMode,
       questionMode: questionModeForTurn,
       acceptedPlan: planTurnInput?.acceptedPlan,
@@ -858,6 +897,7 @@ export async function missionLocalStep(request: Request): Promise<Response> {
       reply: step.reply,
       activity: state.activity,
       questionnaires: state.questionnaires,
+      captures: state.captures ?? [],
       provider: state.provider,
       demo: state.demo,
       model: state.model,

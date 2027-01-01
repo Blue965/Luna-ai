@@ -20,6 +20,7 @@
     "allow-chatgpt-sign-out",
     "allow-chatgpt-list-models",
     "allow-chatgpt-complete",
+    "allow-screen-capture",
     "allow-studio-probe",
     "allow-studio-call-tool",
     "allow-blender-probe",

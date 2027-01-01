@@ -18,6 +18,7 @@ import { BLENDER_INSTALL_HINT, isForbiddenBlenderMcpTool } from "@/lib/blender-r
 import {
   callBlenderTool,
   callStudioTool,
+  getDesktopInvoke,
   normalizeDesktopError,
   probeBlender,
   type BlenderSnapshot,
@@ -241,7 +242,7 @@ function recordBlenderReceipt(commandId: string): boolean {
 
 /** Version annoncée au serveur : jetons lus par `desktopSupportsBlender`. */
 export function formatDesktopVersion(studio: boolean, blender: boolean): string {
-  const engines = [studio ? "Studio" : "", blender ? "Blender" : ""].filter(Boolean);
+  const engines = [studio ? "Studio" : "", blender ? "Blender" : "", "Capture"].filter(Boolean);
   return [DESKTOP_STUDIO_VERSION, ...engines].join(" ");
 }
 
@@ -1505,8 +1506,51 @@ export class DesktopStudioBridge {
         return this.runBlenderGenericTool(payload);
       case "blender_executer_python":
         return this.runBlenderPython(command.id, payload);
+      case "screen_capture":
+        return this.runScreenCapture(payload);
       default:
         return this.toolFailure(`Commande inconnue : ${command.type}`);
+    }
+  }
+
+  private async runScreenCapture(payload: Record<string, unknown>): Promise<CommandOutcome> {
+    const cible =
+      payload.cible === "studio" ? "studio" : payload.cible === "ecran" ? "ecran" : "jeu";
+    const invoke = getDesktopInvoke();
+    if (!invoke) return { ok: false, error: "API Luna Desktop indisponible." };
+    try {
+      const shot = await invoke<{
+        mimeType?: string;
+        dataUrl?: string;
+        width?: number;
+        height?: number;
+        source?: string;
+      }>("screen_capture", { cible });
+      if (!shot || typeof shot.dataUrl !== "string" || !shot.dataUrl) {
+        return this.toolFailure("Capture d'écran vide.");
+      }
+      return {
+        ok: true,
+        result: {
+          succes: true,
+          mimeType: typeof shot.mimeType === "string" ? shot.mimeType : "image/png",
+          dataUrl: shot.dataUrl,
+          width: typeof shot.width === "number" ? shot.width : 0,
+          height: typeof shot.height === "number" ? shot.height : 0,
+          source:
+            typeof shot.source === "string" && shot.source
+              ? shot.source
+              : cible === "studio"
+                ? "Fenêtre Roblox Studio"
+                : cible === "ecran"
+                  ? "Écran principal"
+                  : "Fenêtre de jeu Roblox",
+        },
+      };
+    } catch (error) {
+      return this.toolFailure(
+        normalizeDesktopError(error) || "Capture d'écran impossible.",
+      );
     }
   }
 

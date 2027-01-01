@@ -1,3 +1,4 @@
+pub mod capture;
 pub mod mcp;
 pub mod siwc;
 
@@ -170,6 +171,12 @@ async fn chatgpt_complete(
     siwc::complete(&chatgpt_data_dir(&app)?, request).await
 }
 
+/// Prend une capture d'écran locale (fenêtre de jeu Roblox, Studio ou écran).
+#[tauri::command]
+fn screen_capture(cible: Option<String>) -> Result<capture::CaptureResult, String> {
+    capture::capture(cible.as_deref())
+}
+
 /// Ouvre brièvement le pont MCP de Studio, récupère la liste des outils,
 /// puis referme le processus. Aucun outil n'est exécuté.
 #[tauri::command]
@@ -234,6 +241,7 @@ pub fn run() {
             chatgpt_sign_out,
             chatgpt_list_models,
             chatgpt_complete,
+            screen_capture,
             studio_probe,
             studio_call_tool,
             blender_probe,
@@ -264,6 +272,7 @@ mod tests {
             "chatgpt_sign_out",
             "chatgpt_list_models",
             "chatgpt_complete",
+            "screen_capture",
             "studio_probe",
             "studio_call_tool",
             "blender_probe",

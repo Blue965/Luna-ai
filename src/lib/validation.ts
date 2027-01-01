@@ -6,6 +6,13 @@ import { THINKING_MODES } from "./mission-options";
 import { z } from "zod";
 import { studioPathSchema } from "./studio-tool-validation";
 import {
+  MAX_ATTACHMENT_IMAGE_CHARS,
+  MAX_ATTACHMENT_TEXT_CHARS,
+  MAX_ATTACHMENT_TOTAL_CHARS,
+  MAX_MISSION_ATTACHMENTS,
+  sanitizeAttachmentName,
+} from "./mission-attachments";
+import {
   LUNA_LESSON_MAX_LENGTH,
   LUNA_MAX_LESSONS,
   normalizeUserModelId,
@@ -100,18 +107,73 @@ export const missionAnswersSchema = z.object({
     .max(4),
 });
 
+export const missionAttachmentSchema = z
+  .object({
+    name: z
+      .string()
+      .trim()
+      .min(1, "Nom de fichier manquant.")
+      .max(160)
+      .transform((name) => sanitizeAttachmentName(name)),
+    mimeType: z.string().trim().min(1).max(120),
+    size: z.number().int().min(0).max(3_000_000),
+    kind: z.enum(["text", "image"]),
+    content: z.string().min(1).max(MAX_ATTACHMENT_IMAGE_CHARS + 10_000),
+  })
+  .strict()
+  .superRefine((attachment, ctx) => {
+    if (attachment.kind === "image") {
+      if (
+        !/^image\/(png|jpe?g|webp|gif)$/i.test(attachment.mimeType) ||
+        !/^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=\r\n]+$/i.test(
+          attachment.content,
+        )
+      ) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "Image jointe invalide (PNG, JPEG, WEBP ou GIF attendu).",
+        });
+      } else if (attachment.content.length > MAX_ATTACHMENT_IMAGE_CHARS) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "Chaque image jointe est limitée à 2 Mo.",
+        });
+      }
+    } else if (attachment.content.length > MAX_ATTACHMENT_TEXT_CHARS) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Chaque fichier texte joint est limité à 60 000 caractères.",
+      });
+    }
+  });
+
+export const missionAttachmentsSchema = z
+  .array(missionAttachmentSchema)
+  .max(MAX_MISSION_ATTACHMENTS, "4 pièces jointes maximum par message.")
+  .refine(
+    (attachments) =>
+      attachments.reduce((sum, item) => sum + item.content.length, 0) <=
+      MAX_ATTACHMENT_TOTAL_CHARS,
+    "L'ensemble des pièces jointes dépasse la limite de taille.",
+  );
+
 export const missionSchema = z.object({
   thinkingMode: z.enum(THINKING_MODES).default("standard"),
   /** Mode Questions : Luna prépare un questionnaire à cocher avant d'agir. */
   questionMode: z.boolean().default(false),
   /** Réponses cochées à un questionnaire posé par Luna. */
   answers: missionAnswersSchema.optional(),
+  /** Fichiers texte et images joints par l'utilisateur. */
+  attachments: missionAttachmentsSchema.optional(),
   message: z
     .string()
     .trim()
-    .min(2, "Ton message est trop court.")
     .max(4000, "Le message ne peut pas dépasser 4000 caractères.")
-    .regex(SAFE_TEXT),
+    .regex(SAFE_TEXT)
+    .refine(
+      (value) => value.length >= 2,
+      "Ton message est trop court (2 caractères minimum).",
+    ),
   conversationId: z.string().uuid().optional(),
 });
 export type MissionInput = z.infer<typeof missionSchema>;

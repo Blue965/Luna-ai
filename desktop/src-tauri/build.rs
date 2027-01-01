@@ -11,6 +11,7 @@ fn main() {
                 "chatgpt_sign_out",
                 "chatgpt_list_models",
                 "chatgpt_complete",
+                "screen_capture",
                 "studio_probe",
                 "studio_call_tool",
                 "blender_probe",

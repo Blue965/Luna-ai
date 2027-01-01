@@ -11,6 +11,7 @@
 import { sqlDb as supabaseAdmin } from "@/integrations/neon/query-adapter";
 import {
   desktopSupportsBlender,
+  desktopSupportsScreenCapture,
   enqueueCommand,
   getActiveConnection,
   getRecentLogs,
@@ -18,6 +19,7 @@ import {
   isDesktopBridgeVersion,
   type StudioCommandType,
 } from "@/server/studio-bridge";
+import type { ScreenCapture } from "@/lib/types";
 import {
   blenderCreateObjectsSchema,
   blenderExecutePythonSchema,
@@ -42,6 +44,7 @@ import {
   inspectInstanceSchema,
   multiEditSchema,
   readScriptSchema,
+  screenCaptureSchema,
   searchInstancesSchema,
   MUTATING_STUDIO_TOOLS,
 } from "@/lib/studio-tool-validation";
@@ -160,6 +163,14 @@ function runningLabel(tool: string, args: Record<string, unknown>): string {
     return titre
       ? `Création du jeu « ${truncate(titre, 50)} » (.rbxlx)…`
       : "Création du fichier de jeu .rbxlx…";
+  }
+  if (tool === "screen_capture") {
+    const cible = typeof args.cible === "string" ? args.cible : "jeu";
+    return cible === "studio"
+      ? "Capture d'écran de Roblox Studio…"
+      : cible === "ecran"
+        ? "Capture d'écran de l'écran principal…"
+        : "Capture d'écran de la fenêtre de jeu…";
   }
   const labels: Record<string, string> = {
     lister_jeux_roblox: "Recherche des jeux Roblox…",
@@ -290,6 +301,10 @@ function runningDetail(tool: string, args: Record<string, unknown>): string | un
         .filter(Boolean)
         .join(" · ") || undefined
     );
+  }
+  if (tool === "screen_capture") {
+    const cible = args.cible === "studio" ? "studio" : args.cible === "ecran" ? "écran principal" : "fenêtre de jeu";
+    return `Cible : ${cible}`;
   }
   if (tool === "maj_etape") {
     const index = typeof args.index === "number" ? args.index : 0;
@@ -827,6 +842,154 @@ async function toolCreerFichierJeu(
       data: { succes: false, erreur: detail },
     };
   }
+}
+
+/* ------------------------------------------------------------------ */
+/* Outil : screen_capture (capture d'écran locale via Luna Desktop)    */
+/* ------------------------------------------------------------------ */
+
+const CAPTURE_MAX_DATA_URL = 3_600_000;
+
+async function toolScreenCapture(
+  args: Record<string, unknown>,
+  ctx: ToolContext,
+): Promise<ToolOutcome> {
+  const label = "Capture d'écran";
+  const connection = await getAliveForUser(ctx.userId);
+  if (!connection) {
+    const detail = "Luna Desktop n'est pas connecté.";
+    return {
+      ok: false,
+      isError: true,
+      label,
+      detail,
+      data: {
+        succes: false,
+        erreur:
+          "La capture d'écran nécessite Luna Desktop connecté sur cette machine. Ouvre Luna Desktop, connecte-toi à Luna puis réessaie.",
+      },
+    };
+  }
+  if (
+    !isDesktopBridgeVersion(connection.studioVersion) ||
+    !desktopSupportsScreenCapture(connection.studioVersion)
+  ) {
+    const detail = "Mets à jour Luna Desktop (0.4.6 ou plus récent).";
+    return {
+      ok: false,
+      isError: true,
+      label,
+      detail,
+      data: {
+        succes: false,
+        erreur:
+          "Cette connexion Luna Desktop ne prend pas en charge les captures d'écran. Installe Luna Desktop 0.4.6 ou plus récent depuis la page de téléchargement puis reconnecte le pont.",
+      },
+    };
+  }
+  const parsed = screenCaptureSchema.safeParse(args ?? {});
+  if (!parsed.success) {
+    const detail = parsed.error.issues[0]?.message ?? "Cible de capture invalide.";
+    return {
+      ok: false,
+      isError: true,
+      label,
+      detail,
+      data: { succes: false, erreur: detail },
+    };
+  }
+  const result = await enqueueCommand(
+    connection.id,
+    "screen_capture",
+    { cible: parsed.data.cible },
+    25_000,
+  );
+  if (!result.ok) {
+    const detail =
+      result.error === "timeout"
+        ? "Luna Desktop n'a pas répondu à temps."
+        : (result.error ?? "Échec de la capture d'écran.");
+    return {
+      ok: false,
+      isError: true,
+      label,
+      detail,
+      data: { succes: false, erreur: detail },
+    };
+  }
+  const data =
+    result.result && typeof result.result === "object"
+      ? (result.result as Record<string, unknown>)
+      : null;
+  if (!data || data.succes === false) {
+    const detail =
+      typeof data?.erreur === "string" && data.erreur.trim()
+        ? data.erreur
+        : "Capture d'écran refusée par Luna Desktop.";
+    return {
+      ok: false,
+      isError: true,
+      label,
+      detail,
+      data: { succes: false, erreur: detail },
+    };
+  }
+  const mimeType =
+    typeof data.mimeType === "string" ? data.mimeType : "image/png";
+  const dataUrl =
+    typeof data.dataUrl === "string"
+      ? data.dataUrl
+      : typeof data.image === "string"
+        ? data.image
+        : "";
+  const width =
+    typeof data.width === "number" && Number.isFinite(data.width)
+      ? Math.round(data.width)
+      : 0;
+  const height =
+    typeof data.height === "number" && Number.isFinite(data.height)
+      ? Math.round(data.height)
+      : 0;
+  const source =
+    typeof data.source === "string" && data.source.trim()
+      ? data.source.trim().slice(0, 160)
+      : parsed.data.cible === "studio"
+        ? "Fenêtre Roblox Studio"
+        : parsed.data.cible === "ecran"
+          ? "Écran principal"
+          : "Fenêtre de jeu Roblox";
+  if (
+    !/^data:image\/(png|jpe?g|webp);base64,[A-Za-z0-9+/=]+$/i.test(dataUrl) ||
+    dataUrl.length > CAPTURE_MAX_DATA_URL
+  ) {
+    const detail = "Image de capture invalide ou trop volumineuse.";
+    return {
+      ok: false,
+      isError: true,
+      label,
+      detail,
+      data: { succes: false, erreur: detail },
+    };
+  }
+  const capture: ScreenCapture = {
+    mimeType,
+    dataUrl,
+    width,
+    height,
+    source,
+    label: `${source} (${width}×${height})`,
+  };
+  return {
+    ok: true,
+    label: `Capture d'écran · ${source}`,
+    detail: `${width}×${height} — affichée dans le chat`,
+    data: {
+      succes: true,
+      capture,
+      consigne:
+        "La capture est affichée à l'utilisateur dans sa réponse. Le contenu de l'image n'est pas lisible dans ce résultat texte : décris uniquement ce que les autres mesures confirment, ou demande à l'utilisateur de joindre la capture s'il veut ton avis visuel.",
+    },
+  };
 }
 
 /* ------------------------------------------------------------------ */
@@ -1576,6 +1739,9 @@ export async function executeMissionTool(
         }
         break;
       }
+      case "screen_capture":
+        outcome = await toolScreenCapture(args, ctx);
+        break;
       case "creer_fichier_jeu":
         outcome = await toolCreerFichierJeu(args, ctx);
         break;

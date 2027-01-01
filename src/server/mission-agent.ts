@@ -17,9 +17,9 @@
 import { sqlDb as supabaseAdmin } from "@/integrations/neon/query-adapter";
 import { extractJsonObject, callLuna, type AiMessage } from "@/server/provider";
 import { getSystemPrompt } from "@/server/prompts";
-import type { AiProviderId, LunaLearning, MissionActivity, ModelUsage } from "@/lib/types";
+import type { AiProviderId, LunaLearning, MissionActivity, ModelUsage, ScreenCapture } from "@/lib/types";
 import { executeMissionTool, getAliveForUser, type ToolContext } from "@/server/tools";
-import { desktopSupportsBlender } from "@/server/studio-bridge";
+import { desktopSupportsBlender, desktopSupportsScreenCapture } from "@/server/studio-bridge";
 import { needsPlanProposal, type ThinkingMode } from "@/lib/mission-options";
 import { parseQuestionnaire, type MissionQuestionnaire } from "@/lib/mission-questions";
 
@@ -70,7 +70,60 @@ function stripToolJson(text: string): string {
     if (!balanced) break;
     out = (out.slice(0, index) + out.slice(index + balanced.length)).trim();
   }
+  // Ne laisse jamais de bloc de code vide ou de JSON d'outil résiduel.
+  out = out
+    .replace(/```(?:json)?\s*```/gi, "")
+    .replace(/^\s*```(?:json)?\s*$/gim, "")
+    .trim();
   return out;
+}
+
+/** Signature stable d'un appel d'outil pour détecter les boucles. */
+export function toolSignature(tool: string, args: Record<string, unknown>): string {
+  const keys = Object.keys(args).sort();
+  try {
+    return `${tool}:${JSON.stringify(args, keys)}`;
+  } catch {
+    return `${tool}:${JSON.stringify(Object.fromEntries(keys.map((key) => [key, String((args as Record<string, unknown>)[key])])))}`;
+  }
+}
+
+function safeToolArgs(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  return value as Record<string, unknown>;
+}
+
+function sanitizeToolResult(value: unknown): unknown {
+  if (!value || typeof value !== "object") return value;
+  if (Array.isArray(value)) return value;
+  const record = value as Record<string, unknown>;
+  if (!("capture" in record)) return value;
+  const capture = record.capture;
+  if (!capture || typeof capture !== "object") return value;
+  const { dataUrl: _dataUrl, ...meta } = capture as Record<string, unknown>;
+  return { ...record, capture: { ...meta, affichee: true } };
+}
+
+function captureFromToolData(value: unknown): ScreenCapture | null {
+  if (!value || typeof value !== "object") return null;
+  const capture = (value as { capture?: unknown }).capture;
+  if (!capture || typeof capture !== "object") return null;
+  const record = capture as Record<string, unknown>;
+  if (
+    typeof record.dataUrl !== "string" ||
+    !/^data:image\/(png|jpe?g|webp);base64,/i.test(record.dataUrl)
+  ) {
+    return null;
+  }
+  return {
+    mimeType:
+      typeof record.mimeType === "string" ? record.mimeType : "image/png",
+    dataUrl: record.dataUrl,
+    width: typeof record.width === "number" ? record.width : 0,
+    height: typeof record.height === "number" ? record.height : 0,
+    source: typeof record.source === "string" ? record.source : "Capture",
+    ...(typeof record.label === "string" ? { label: record.label } : {}),
+  };
 }
 
 export interface MissionTurnInput {
@@ -80,6 +133,10 @@ export interface MissionTurnInput {
   history: AiMessage[];
   /** Nouveau message utilisateur (déjà nettoyé). */
   userMessage: string;
+  /** Images jointes au message (data URL), pour les modèles vision. */
+  images?: string[];
+  /** Contenu texte des fichiers joints, injecté après le message. */
+  fileContext?: string;
   /** Modèle intégré choisi dans les préférences. */
   builtinModel?: string;
   /** Consignes personnelles apprises par l'utilisateur. */
@@ -96,6 +153,8 @@ export interface MissionTurnOutput {
   activity: MissionActivity[];
   /** Questionnaires posés pendant ce tour (marqueurs persistés par le handler). */
   questionnaires: MissionQuestionnaire[];
+  /** Captures d'écran prises pendant ce tour par l'outil screen_capture. */
+  captures?: ScreenCapture[];
   provider: AiProviderId;
   demo: boolean;
   /** Route et modèle réellement utilisés pour la dernière réponse du tour. */
@@ -117,6 +176,9 @@ export interface MissionTurnState {
   messages: AiMessage[];
   activity: MissionActivity[];
   questionnaires: MissionQuestionnaire[];
+  captures?: ScreenCapture[];
+  /** Compteur d'appels identiques (anti-boucle / anti-hallucination). */
+  toolCallCounts?: Record<string, number>;
   iterations: number;
   done: boolean;
   reply: string;
@@ -155,6 +217,11 @@ export async function prepareMissionTurn(
       ? "RAPPEL OBLIGATOIRE : cette demande implique de créer ou modifier quelque chose → ton PREMIER appel d'outil doit être propose_plan (ou poser_questions si des précisions indispensables manquent), AVANT de répondre. Ne rédige jamais le plan en markdown."
       : "";
 
+  const captureContext =
+    connection && desktopSupportsScreenCapture(connection.studioVersion)
+      ? "Capture d'écran : disponible via Luna Desktop (outil screen_capture, l'image capturée t'est transmise dans le résultat de l'outil)."
+      : "Capture d'écran : NON disponible (Luna Desktop 0.4.6+ connecté requis ; l'outil screen_capture échouera).";
+
   const skillContext = [
     ...input.history
       .filter((message) => message.role === "user")
@@ -172,11 +239,16 @@ export async function prepareMissionTurn(
       ...input.history,
       {
         role: "user",
-        content: `${input.userMessage}\n\n[Contexte serveur] ${studioContext} ${blenderContext} ${dateContext}${questionHint ? ` ${questionHint}` : ""}${planHint ? ` ${planHint}` : ""}`,
+        content: `${input.userMessage}${input.fileContext ?? ""}\n\n[Contexte serveur] ${studioContext} ${blenderContext} ${captureContext} ${dateContext}${questionHint ? ` ${questionHint}` : ""}${planHint ? ` ${planHint}` : ""}`,
+        ...(input.images && input.images.length > 0
+          ? { images: input.images }
+          : {}),
       },
     ],
     activity: [],
     questionnaires: [],
+    captures: [],
+    toolCallCounts: {},
     iterations: 0,
     done: false,
     reply: "",
@@ -236,16 +308,44 @@ export async function advanceMissionTurn(
 
   // Appel d'outil : exécution réelle + réinjection du résultat.
   if (parsed?.action === "outil" && typeof parsed.outil === "string") {
+    const toolName = parsed.outil.trim().toLowerCase().slice(0, 80);
+    const toolArgs = safeToolArgs(parsed.args);
+    state.captures ??= [];
+    state.toolCallCounts ??= {};
+    const signature = toolSignature(toolName, toolArgs);
+    const callCount = state.toolCallCounts[signature] ?? 0;
+    state.toolCallCounts[signature] = callCount + 1;
+    // Anti-boucle : un même appel d'outil avec les mêmes arguments ne doit pas
+    // être rejoué indéfiniment par le modèle (hallucination / blocage).
+    if (callCount >= 2) {
+      state.messages.push({
+        role: "assistant",
+        content: content.slice(0, 4000),
+      });
+      state.messages.push({
+        role: "user",
+        content:
+          callCount >= 3
+            ? `[SYSTÈME] Tu répètes l'outil « ${toolName} » avec les mêmes arguments sans progresser. Arrête immédiatement et explique à l'utilisateur le résultat réel ou le blocage, en markdown, sans JSON.`
+            : `[SYSTÈME] L'outil « ${toolName} » a déjà été exécuté deux fois avec exactement ces arguments. Utilise le résultat déjà obtenu ou change d'outil/arguments ; ne répète pas cet appel.`,
+      });
+      if (state.iterations >= MAX_ITERATIONS || callCount >= 3) {
+        state.reply =
+          "Je m'arrête ici : mes derniers appels d'outils se répétaient sans progresser. Reformule ta demande ou précise ce que tu attends.";
+        state.done = true;
+      }
+      return { done: state.done, reply: state.reply, newActivity };
+    }
     const { outcome, activity: act } = await executeMissionTool(
-      parsed.outil,
-      parsed.args ?? {},
+      toolName,
+      toolArgs,
       ctx,
     );
     state.activity.push(act);
     newActivity.push(act);
     callbacks.onActivity?.(act);
     if (
-      parsed.outil === "poser_questions" &&
+      toolName === "poser_questions" &&
       outcome.ok &&
       outcome.data &&
       typeof outcome.data === "object" &&
@@ -256,13 +356,19 @@ export async function advanceMissionTurn(
       );
       if (questionnaire) state.questionnaires.push(questionnaire);
     }
+    const capture = outcome.ok ? captureFromToolData(outcome.data) : null;
+    if (capture) state.captures.push(capture);
+    const sanitizedData = capture
+      ? sanitizeToolResult(outcome.data)
+      : (outcome.data ?? { succes: outcome.ok });
     state.messages.push({
       role: "assistant",
       content: content.slice(0, 4000),
     });
     state.messages.push({
       role: "user",
-      content: `[Résultat outil ${parsed.outil}] ${JSON.stringify(outcome.data ?? { succes: outcome.ok }).slice(0, parsed.outil === "studio_lire_script" ? 40_000 : MAX_TOOL_RESULT_CHARS)}`,
+      content: `[Résultat outil ${toolName}] ${JSON.stringify(sanitizedData).slice(0, toolName === "studio_lire_script" ? 40_000 : MAX_TOOL_RESULT_CHARS)}`,
+      ...(capture ? { images: [capture.dataUrl] } : {}),
     });
     if (state.iterations >= MAX_ITERATIONS) {
       state.reply = FALLBACK_REPLY;
@@ -363,6 +469,7 @@ export async function runMissionTurn(
     reply: state.reply || FALLBACK_REPLY,
     activity: state.activity,
     questionnaires: state.questionnaires,
+    captures: state.captures ?? [],
     provider: state.provider,
     demo: state.demo,
     model: state.model,

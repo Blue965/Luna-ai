@@ -161,7 +161,18 @@ export type StudioCommandType =
   | "blender_lister_outils"
   | "blender_creer_objets"
   | "blender_outil"
-  | "blender_executer_python";
+  | "blender_executer_python"
+  | "screen_capture";
+
+/**
+ * Luna Desktop 0.4.6+ annonce le moteur « Capture » : il sait prendre une
+ * capture d'écran locale (fenêtre de jeu Roblox, Studio ou écran principal).
+ */
+export function desktopSupportsScreenCapture(
+  studioVersion: string | null | undefined,
+): boolean {
+  return /\bCapture\b/.test(studioVersion ?? "");
+}
 
 /**
  * Le pont desktop encode les moteurs MCP disponibles dans `studioVersion`,

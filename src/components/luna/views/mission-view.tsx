@@ -17,9 +17,12 @@ import {
   CircleAlert,
   CircleCheck,
   ExternalLink,
+  FileText,
   Gamepad2,
+  Image as ImageIcon,
   ListChecks,
   Loader2,
+  Paperclip,
   ShieldCheck,
   Sparkles,
   ThumbsDown,
@@ -28,6 +31,7 @@ import {
   UserRound,
   Volume2,
   VolumeX,
+  X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -68,6 +72,17 @@ import {
   type MissionAnswers,
   type MissionQuestionnaire,
 } from "@/lib/mission-questions";
+import {
+  encodeAttachmentsMarker,
+  extractAttachmentSummaries,
+  formatAttachmentSize,
+  MAX_ATTACHMENT_TOTAL_CHARS,
+  MAX_MISSION_ATTACHMENTS,
+  readMissionAttachment,
+  summarizeAttachments,
+  type MissionAttachment,
+  type MissionAttachmentSummary,
+} from "@/lib/mission-attachments";
 import type {
   ActionPlanView,
   GameExportView,
@@ -76,6 +91,7 @@ import type {
   MissionChatResponse,
   MissionHistory,
   ModelUsage,
+  ScreenCapture,
   StudioConnectionStatus,
 } from "@/lib/types";
 import { DEFAULT_BUILTIN_MODEL, LUNA_LESSON_MAX_LENGTH } from "@/lib/types";
@@ -98,11 +114,25 @@ interface MissionEntry {
   activity?: MissionActivity[];
   model?: ModelUsage;
   streaming?: boolean;
+  captures?: ScreenCapture[];
 }
 
 const MESSAGE_MARKER_REGEX = /\[\[(PLAN|GAME|QUESTIONS):([^\]]+)\]\]/gi;
 
 const MESSAGE_LIMIT = 4000;
+
+const EFFORT_OPTIONS: Array<{
+  value: ThinkingMode;
+  label: string;
+  title: string;
+}> = [
+  { value: "standard", label: "Rapide", title: "Réponse rapide, effort faible" },
+  { value: "balanced", label: "Équilibré", title: "Réflexion équilibrée" },
+  { value: "thinking", label: "Approfondi", title: "Analyse approfondie, effort élevé" },
+];
+
+const ATTACHMENT_ACCEPT =
+  "image/png,image/jpeg,image/webp,image/gif,.png,.jpg,.jpeg,.webp,.gif,.txt,.md,.json,.lua,.luau,.ts,.tsx,.js,.jsx,.py,.css,.html,.xml,.yaml,.yml,.toml,.csv,.log,.rbxlx";
 
 async function postLocalTurn(path: "start" | "step", body: unknown) {
   const response = await apiFetch(`/api/ai/mission/local/${path}`, {
@@ -126,7 +156,7 @@ interface LocalTurnModel {
 
 interface LocalTurnRequest {
   system: string;
-  messages: Array<{ role: string; content: string }>;
+  messages: Array<{ role: string; content: string; images?: string[] }>;
   thinkingMode?: ThinkingMode;
 }
 
@@ -154,6 +184,7 @@ type LocalTurnStartInput =
       thinkingMode: ThinkingMode;
       questionMode: boolean;
       answers?: MissionAnswers;
+      attachments?: MissionAttachment[];
       conversationId?: string;
     }
   | {
@@ -404,6 +435,72 @@ export function MissionView({
   const [thinkingMode, setThinkingMode] = useState<ThinkingMode>("standard");
   const [questionMode, setQuestionMode] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(true);
+  const [attachments, setAttachments] = useState<MissionAttachment[]>([]);
+  const [readingFiles, setReadingFiles] = useState(false);
+  const [dragActive, setDragActive] = useState(false);
+  const attachmentsRef = useRef<MissionAttachment[]>([]);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    attachmentsRef.current = attachments;
+  }, [attachments]);
+  const addFiles = useCallback(async (incoming: FileList | File[]) => {
+    const files = Array.from(incoming);
+    if (files.length === 0) return;
+    setReadingFiles(true);
+    try {
+      const current = attachmentsRef.current;
+      const accepted: MissionAttachment[] = [];
+      let totalChars =
+        current.reduce((sum, item) => sum + item.content.length, 0) +
+        accepted.reduce((sum, item) => sum + item.content.length, 0);
+      for (const file of files) {
+        if (current.length + accepted.length >= MAX_MISSION_ATTACHMENTS) {
+          toast.error(
+            `${MAX_MISSION_ATTACHMENTS} pièces jointes maximum par message.`,
+          );
+          break;
+        }
+        try {
+          const item = await readMissionAttachment(file);
+          if (
+            current.some(
+              (existing) =>
+                existing.name === item.name &&
+                existing.size === item.size &&
+                existing.kind === item.kind,
+            ) ||
+            accepted.some(
+              (existing) =>
+                existing.name === item.name &&
+                existing.size === item.size &&
+                existing.kind === item.kind,
+            )
+          ) {
+            continue;
+          }
+          if (totalChars + item.content.length > MAX_ATTACHMENT_TOTAL_CHARS) {
+            toast.error(
+              `${item.name} dépasse la taille totale autorisée pour les pièces jointes.`,
+            );
+            continue;
+          }
+          accepted.push(item);
+          totalChars += item.content.length;
+        } catch (error) {
+          toast.error(
+            error instanceof Error
+              ? error.message
+              : `Impossible de lire ${file.name}.`,
+          );
+        }
+      }
+      if (accepted.length > 0) {
+        setAttachments((previous) => [...previous, ...accepted]);
+      }
+    } finally {
+      setReadingFiles(false);
+    }
+  }, []);
   const plansRef = useRef<Record<string, ActionPlanView>>({});
   const { play, unlock } = useStepSounds(soundEnabled);
   useEffect(() => {
@@ -660,6 +757,9 @@ export function MissionView({
           demo: data.demo,
           activity: data.activity,
           model: data.model,
+          ...(data.captures && data.captures.length > 0
+            ? { captures: data.captures }
+            : {}),
         };
         if (streamId && prev.some((e) => e.id === streamId))
           return prev.map((e) => (e.id === streamId ? entry : e));
@@ -813,7 +913,15 @@ export function MissionView({
             ChatGptCompletionMessage
           >((message) =>
             message.role === "user" || message.role === "assistant"
-              ? [{ role: message.role, content: message.content }]
+              ? [
+                  {
+                    role: message.role,
+                    content: message.content,
+                    ...(message.images && message.images.length > 0
+                      ? { images: message.images }
+                      : {}),
+                  },
+                ]
               : [],
           );
           const completion = await chatGptComplete({
@@ -929,18 +1037,29 @@ export function MissionView({
   /* -------------------- Envoi d'un message -------------------- */
 
   const send = useCallback(
-    async (rawMessage: string, options?: { answers?: MissionAnswers }) => {
-      const message = rawMessage.trim();
-      if (!message || busy || loadingHistory || coolingDown) return;
+    async (
+      rawMessage: string,
+      options?: { answers?: MissionAnswers; attachments?: MissionAttachment[] },
+    ) => {
+      const outgoing = options?.attachments ?? attachments;
+      const typed = rawMessage.trim();
+      if ((!typed && outgoing.length === 0) || busy || loadingHistory || coolingDown || readingFiles)
+        return;
       unlock();
 
+      const message = typed || "Analyse les pièces jointes.";
+      const entryContent =
+        outgoing.length > 0
+          ? `${encodeAttachmentsMarker(summarizeAttachments(outgoing))}${message}`
+          : message;
       const localId = `u-${Date.now()}`;
       const streamId = `a-${Date.now()}-stream`;
       setEntries((prev) => [
         ...prev,
-        { id: localId, role: "user", content: message },
+        { id: localId, role: "user", content: entryContent },
       ]);
       setInput("");
+      setAttachments([]);
       setBusy(true);
       activitySinceRef.current = new Date().toISOString();
 
@@ -948,6 +1067,10 @@ export function MissionView({
       let responded = false;
       const wireMessage = displayUserContent(message);
       const local = localModelRequested();
+      const restoreDraft = () => {
+        if (outgoing.length > 0) setAttachments(outgoing);
+        setInput(displayUserContent(message) === "Analyse les pièces jointes." && !typed ? "" : displayUserContent(message));
+      };
 
       try {
         if (local) {
@@ -958,6 +1081,7 @@ export function MissionView({
               thinkingMode,
               questionMode,
               answers: options?.answers,
+              ...(outgoing.length > 0 ? { attachments: outgoing } : {}),
               conversationId: conversationIdRef.current ?? undefined,
             },
             streamId,
@@ -976,6 +1100,7 @@ export function MissionView({
             thinkingMode,
             questionMode,
             answers: options?.answers,
+            ...(outgoing.length > 0 ? { attachments: outgoing } : {}),
             conversationId: conversationIdRef.current ?? undefined,
           }),
         });
@@ -988,7 +1113,7 @@ export function MissionView({
           toast.error(data?.error ?? "Luna n'a pas répondu. Réessaie.");
           startCooldown();
           setEntries((prev) => prev.filter((e) => e.id !== localId));
-          setInput(displayUserContent(message));
+          restoreDraft();
           return;
         }
         await consumeTurn(response, streamId);
@@ -999,7 +1124,7 @@ export function MissionView({
           setEntries((prev) =>
             prev.filter((e) => e.id !== localId && e.id !== streamId),
           );
-          setInput(displayUserContent(message));
+          restoreDraft();
         } else if (responded) {
           toast.error(
             error instanceof Error && error.message
@@ -1007,13 +1132,14 @@ export function MissionView({
               : "Erreur réseau. Réessaie.",
           );
           setEntries((prev) => prev.filter((e) => e.id !== streamId));
-          setInput((draft) => draft || wireMessage);
+          if (outgoing.length > 0) setAttachments(outgoing);
+          setInput((draft) => draft || (typed ? displayUserContent(message) : ""));
         } else {
           toast.error("Erreur réseau. Réessaie.");
           setEntries((prev) =>
             prev.filter((e) => e.id !== localId && e.id !== streamId),
           );
-          setInput(displayUserContent(message));
+          restoreDraft();
         }
       } finally {
         setBusy(false);
@@ -1023,6 +1149,7 @@ export function MissionView({
     },
     [
       applyFromResponse,
+      attachments,
       busy,
       consumeTurn,
       coolingDown,
@@ -1030,6 +1157,7 @@ export function MissionView({
       localModelRequested,
       pollPlans,
       questionMode,
+      readingFiles,
       reportTurnFailure,
       runLocalTurn,
       scrollToEnd,
@@ -1234,6 +1362,7 @@ export function MissionView({
     useLunaStore.setState({ missionId: null });
     setTrackingError(false);
     setInput("");
+    setAttachments([]);
     conversationIdRef.current = null;
     setEntries([]);
     setPlansById({});
@@ -1425,7 +1554,33 @@ export function MissionView({
                     ) : (
                       <div key={entry.id} className="mwx-row is-user">
                         <div className="mwx-bubble">
-                          {displayUserContent(entry.content)}
+                          {(() => {
+                            const files = extractAttachmentSummaries(entry.content);
+                            if (files.length === 0) return null;
+                            return (
+                              <div className="mwx-file-chips">
+                                {files.map((file, index) => (
+                                  <span
+                                    key={`${file.name}-${index}`}
+                                    className="mwx-file-chip"
+                                    data-kind={file.kind}
+                                    title={`${file.name} · ${formatAttachmentSize(file.size)}`}
+                                  >
+                                    {file.kind === "image" ? (
+                                      <ImageIcon size={12} aria-hidden="true" />
+                                    ) : (
+                                      <FileText size={12} aria-hidden="true" />
+                                    )}
+                                    <span className="mwx-file-chip-name">
+                                      {file.name}
+                                    </span>
+                                    <small>{formatAttachmentSize(file.size)}</small>
+                                  </span>
+                                ))}
+                              </div>
+                            );
+                          })()}
+                          <span>{displayUserContent(entry.content)}</span>
                         </div>
                         <UserAvatar
                           username={user?.username ?? "?"}
@@ -1455,6 +1610,36 @@ export function MissionView({
                         >
                           {renderAssistantContent(entry.content)}
                         </div>
+                        {entry.captures && entry.captures.length > 0 ? (
+                          <div className="mwx-captures">
+                            {entry.captures.map((capture, index) => (
+                              <figure
+                                key={`${entry.id}-capture-${index}`}
+                                className="mwx-capture"
+                              >
+                                <a
+                                  href={capture.dataUrl}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  title="Ouvrir la capture en grand"
+                                >
+                                  <img
+                                    src={capture.dataUrl}
+                                    alt={
+                                      capture.label ??
+                                      `${capture.source}${capture.width ? ` (${capture.width}×${capture.height})` : ""}`
+                                    }
+                                    loading="lazy"
+                                  />
+                                </a>
+                                <figcaption>
+                                  {capture.label ??
+                                    `${capture.source}${capture.width ? ` · ${capture.width}×${capture.height}` : ""}`}
+                                </figcaption>
+                              </figure>
+                            ))}
+                          </div>
+                        ) : null}
                         {!entry.streaming ? <AnswerFeedback /> : null}
                       </div>
                     </div>
@@ -1515,17 +1700,108 @@ export function MissionView({
               </div>
             )}
             <form
-              className="mwx-composer"
+              className={`mwx-composer${dragActive ? " is-dragging" : ""}`}
               onSubmit={(e) => {
                 e.preventDefault();
                 void send(input);
               }}
+              onDragOver={(e) => {
+                if (e.dataTransfer?.types?.includes("Files")) {
+                  e.preventDefault();
+                  setDragActive(true);
+                }
+              }}
+              onDragLeave={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                  setDragActive(false);
+                }
+              }}
+              onDrop={(e) => {
+                if (e.dataTransfer?.files && e.dataTransfer.files.length > 0) {
+                  e.preventDefault();
+                  setDragActive(false);
+                  void addFiles(e.dataTransfer.files);
+                }
+              }}
             >
+              <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                accept={ATTACHMENT_ACCEPT}
+                className="mwx-file-input"
+                aria-hidden="true"
+                tabIndex={-1}
+                onChange={(e) => {
+                  if (e.target.files && e.target.files.length > 0) {
+                    void addFiles(e.target.files);
+                  }
+                  e.target.value = "";
+                }}
+              />
               <div className="mwx-composer-box">
+                {dragActive ? (
+                  <div className="mwx-drop-hint" aria-hidden="true">
+                    <Paperclip size={15} /> Dépose tes fichiers ou images ici
+                  </div>
+                ) : null}
+                {attachments.length > 0 || readingFiles ? (
+                  <div className="mwx-attachments-preview">
+                    {attachments.map((attachment, index) => (
+                      <div
+                        key={`${attachment.name}-${index}`}
+                        className="mwx-attachment"
+                        data-kind={attachment.kind}
+                      >
+                        {attachment.kind === "image" ? (
+                          <img
+                            src={attachment.content}
+                            alt={attachment.name}
+                            className="mwx-attachment-thumb"
+                          />
+                        ) : (
+                          <span className="mwx-attachment-icon" aria-hidden="true">
+                            <FileText size={15} />
+                          </span>
+                        )}
+                        <span className="mwx-attachment-meta">
+                          <strong>{attachment.name}</strong>
+                          <small>{formatAttachmentSize(attachment.size)}</small>
+                        </span>
+                        <button
+                          type="button"
+                          className="mwx-attachment-remove"
+                          aria-label={`Retirer ${attachment.name}`}
+                          title="Retirer"
+                          onClick={() =>
+                            setAttachments((previous) =>
+                              previous.filter((_, i) => i !== index),
+                            )
+                          }
+                        >
+                          <X size={12} aria-hidden="true" />
+                        </button>
+                      </div>
+                    ))}
+                    {readingFiles ? (
+                      <span className="mwx-attachment-loading" role="status">
+                        <Loader2 size={13} className="animate-spin" aria-hidden="true" />
+                        Lecture…
+                      </span>
+                    ) : null}
+                  </div>
+                ) : null}
                 <textarea
                   ref={composer}
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
+                  onPaste={(e) => {
+                    const files = e.clipboardData?.files;
+                    if (files && files.length > 0) {
+                      e.preventDefault();
+                      void addFiles(files);
+                    }
+                  }}
                   onKeyDown={(e) => {
                     if (
                       e.key === "Enter" &&
@@ -1543,24 +1819,52 @@ export function MissionView({
                   aria-label="Message pour Luna"
                 />
                 <div className="mwx-composer-bar">
-                  <label className="mwx-mode-btn" title="Profondeur de réflexion">
-                    <BrainCircuit size={14} aria-hidden="true" />
-                    <select
-                      aria-label="Profondeur de réflexion"
-                      className="mwx-effort-select"
-                      disabled={busy || coolingDown}
-                      value={thinkingMode}
-                      onChange={(event) => {
-                        const mode = readThinkingMode(event.target.value);
-                        setThinkingMode(mode);
-                        try { localStorage.setItem("luna-thinking", mode); } catch { /* optional */ }
-                      }}
-                    >
-                      <option value="standard">Rapide</option>
-                      <option value="balanced">Équilibré</option>
-                      <option value="thinking">Approfondi</option>
-                    </select>
-                  </label>
+                  <button
+                    type="button"
+                    className="mwx-icon-btn mwx-attach-btn"
+                    aria-label="Joindre un fichier ou une image"
+                    title="Joindre un fichier texte ou une image (ou glisser-déposer)"
+                    disabled={
+                      busy ||
+                      loadingHistory ||
+                      readingFiles ||
+                      attachments.length >= MAX_MISSION_ATTACHMENTS
+                    }
+                    onClick={() => fileInputRef.current?.click()}
+                  >
+                    <Paperclip size={15} aria-hidden="true" />
+                  </button>
+                  <div
+                    className="mwx-effort"
+                    role="group"
+                    aria-label="Effort de réflexion"
+                    title="Effort de réflexion"
+                  >
+                    <span className="mwx-effort-icon" aria-hidden="true">
+                      <BrainCircuit size={14} />
+                    </span>
+                    {EFFORT_OPTIONS.map((option) => (
+                      <button
+                        key={option.value}
+                        type="button"
+                        className="mwx-effort-option"
+                        aria-pressed={thinkingMode === option.value}
+                        aria-label={`Effort de réflexion : ${option.label}`}
+                        title={option.title}
+                        disabled={busy || coolingDown}
+                        onClick={() => {
+                          setThinkingMode(option.value);
+                          try {
+                            localStorage.setItem("luna-thinking", option.value);
+                          } catch {
+                            /* optional */
+                          }
+                        }}
+                      >
+                        {option.label}
+                      </button>
+                    ))}
+                  </div>
                   <button
                     type="button"
                     className="mwx-mode-btn"
@@ -1625,7 +1929,11 @@ export function MissionView({
                     type="submit"
                     className="mwx-send"
                     disabled={
-                      !input.trim() || busy || loadingHistory || coolingDown
+                      (!input.trim() && attachments.length === 0) ||
+                      busy ||
+                      loadingHistory ||
+                      coolingDown ||
+                      readingFiles
                     }
                     aria-label="Envoyer le message"
                   >

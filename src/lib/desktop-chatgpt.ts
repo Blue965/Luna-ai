@@ -51,6 +51,8 @@ export interface ChatGptSignInOutcome {
 export interface ChatGptCompletionMessage {
   role: "user" | "assistant";
   content: string;
+  /** Images jointes (data URL PNG/JPEG/WEBP/GIF), messages utilisateur uniquement. */
+  images?: string[];
 }
 
 export interface ChatGptCompletionRequest {
@@ -121,14 +123,28 @@ export function chatGptListModels(
   });
 }
 
+const IMAGE_DATA_URL = /^data:image\/(png|jpe?g|webp|gif);base64,/i;
+
 export function chatGptComplete(
   request: ChatGptCompletionRequest,
 ): Promise<ChatGptCompletionOutcome> {
+  const messages = request.messages.map((message) => ({
+    role: message.role,
+    content: message.content,
+    images:
+      message.role === "user"
+        ? (message.images ?? [])
+            .filter(
+              (url) => typeof url === "string" && IMAGE_DATA_URL.test(url) && url.length <= 3_600_000,
+            )
+            .slice(0, 4)
+        : [],
+  }));
   return invoke<ChatGptCompletionOutcome>("chatgpt_complete", {
     request: {
       model: request.model,
       system: request.system,
-      messages: request.messages,
+      messages,
       thinkingMode: request.thinkingMode ?? null,
       accountKey: request.accountKey ?? null,
     },

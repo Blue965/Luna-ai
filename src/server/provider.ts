@@ -42,6 +42,45 @@ import {
 export interface AiMessage {
   role: "user" | "assistant";
   content: string;
+  /** Images jointes (data URL) pour les modèles compatibles vision. */
+  images?: string[];
+}
+
+type ChatContentPart =
+  | { type: "text"; text: string }
+  | { type: "image_url"; image_url: { url: string } };
+
+/** Convertit les messages Luna au format OpenAI chat-completions (texte + images). */
+function toChatMessages(
+  messages: AiMessage[],
+): Array<
+  | { role: "user"; content: string | ChatContentPart[] }
+  | { role: "assistant"; content: string }
+> {
+  return messages.map((message) => {
+    if (message.role === "user") {
+      if (message.images && message.images.length > 0) {
+        const parts: ChatContentPart[] = [
+          { type: "text", text: message.content },
+          ...message.images.map(
+            (url): ChatContentPart => ({
+              type: "image_url",
+              image_url: { url },
+            }),
+          ),
+        ];
+        return { role: "user" as const, content: parts };
+      }
+      return { role: "user" as const, content: message.content };
+    }
+    return { role: "assistant" as const, content: message.content };
+  });
+}
+
+/** Repli texte pour les fournisseurs sans vision : signale les images ignorées. */
+function textWithImageNote(message: AiMessage): string {
+  if (!message.images || message.images.length === 0) return message.content;
+  return `${message.content}\n[${message.images.length} image(s) jointe(s) non transmise(s) : ce fournisseur ne prend pas en charge les images.]`;
 }
 
 export interface AiCallResult {
@@ -105,7 +144,10 @@ async function callGateway(
   onDelta?: (delta: string) => void,
 ): Promise<ProviderTextResult> {
   const payload = {
-    messages: [{ role: "system" as const, content: system }, ...messages],
+    messages: [
+      { role: "system" as const, content: system },
+      ...toChatMessages(messages),
+    ],
     reasoning_effort: reasoningEffort(mode),
   };
   try {
@@ -236,7 +278,10 @@ async function callOpenAiCompatible(
       headers,
       body: JSON.stringify({
         model,
-        messages: [{ role: "system", content: system }, ...messages],
+        messages: [
+          { role: "system", content: system },
+          ...toChatMessages(messages),
+        ],
         temperature: 0.25,
         max_tokens: options.maxTokensCap
           ? Math.min(requestedMax, options.maxTokensCap)
@@ -371,9 +416,12 @@ async function callPollinations(
   messages: AiMessage[],
   onDelta?: (delta: string) => void,
 ): Promise<ProviderTextResult> {
-  const lastUser =
-    [...messages].reverse().find((message) => message.role === "user")
-      ?.content ?? "";
+  const lastUserMessage = [...messages]
+    .reverse()
+    .find((message) => message.role === "user");
+  const lastUser = lastUserMessage
+    ? textWithImageNote(lastUserMessage)
+    : "";
   const prompt = `${system.slice(-3200)}\n\n${lastUser.slice(-2000)}`;
   let response: Response;
   try {
@@ -433,7 +481,7 @@ async function callCohere(
         { role: "system", content: system },
         ...messages.map((message) => ({
           role: message.role,
-          content: message.content,
+          content: textWithImageNote(message),
         })),
       ],
       temperature: 0.25,

@@ -98,6 +98,14 @@ export const inspectInstanceSchema = z.object({
 
 export const auditPlaceSchema = z.object({}).strict();
 
+/** Capture d'écran locale (fenêtre de jeu Roblox, Studio ou écran principal). */
+export const screenCaptureSchema = z
+  .object({
+    cible: z.enum(["jeu", "studio", "ecran"]).default("jeu"),
+  })
+  .strict();
+export type ScreenCaptureInput = z.infer<typeof screenCaptureSchema>;
+
 /** Exact matches only: an outdated/ambiguous source must never be overwritten. */
 export function exactReplacement(source: string, oldText: string, newText: string): string | null {
   const index = source.indexOf(oldText);

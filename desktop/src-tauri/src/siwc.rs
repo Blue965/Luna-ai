@@ -1059,6 +1059,18 @@ pub async fn list_models(
 pub struct ChatGptMessage {
     pub role: String,
     pub content: String,
+    /// Images jointes (data URL PNG/JPEG/WEBP/GIF) pour les messages utilisateur.
+    #[serde(default)]
+    pub images: Vec<String>,
+}
+
+fn is_image_data_url(value: &str) -> bool {
+    let prefix_ok = value.starts_with("data:image/png;base64,")
+        || value.starts_with("data:image/jpeg;base64,")
+        || value.starts_with("data:image/jpg;base64,")
+        || value.starts_with("data:image/webp;base64,")
+        || value.starts_with("data:image/gif;base64,");
+    prefix_ok && value.len() <= 3_600_000
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
@@ -1103,6 +1115,29 @@ fn build_responses_body(request: &CompletionRequest) -> serde_json::Value {
             } else {
                 "user"
             };
+            if role == "user" {
+                let images: Vec<&String> = message
+                    .images
+                    .iter()
+                    .filter(|url| is_image_data_url(url))
+                    .collect();
+                if !images.is_empty() {
+                    let mut parts: Vec<serde_json::Value> = Vec::new();
+                    if !message.content.trim().is_empty() {
+                        parts.push(serde_json::json!({
+                            "type": "input_text",
+                            "text": message.content
+                        }));
+                    }
+                    for url in images {
+                        parts.push(serde_json::json!({
+                            "type": "input_image",
+                            "image_url": url
+                        }));
+                    }
+                    return serde_json::json!({ "role": role, "content": parts });
+                }
+            }
             serde_json::json!({ "role": role, "content": message.content })
         })
         .collect();
@@ -1425,8 +1460,8 @@ mod tests {
             model: "gpt-6-astra".into(),
             system: "Tu es Luna.".into(),
             messages: vec![
-                ChatGptMessage { role: "user".into(), content: "Salut".into() },
-                ChatGptMessage { role: "assistant".into(), content: "Hello".into() },
+                ChatGptMessage { role: "user".into(), content: "Salut".into(), images: vec![] },
+                ChatGptMessage { role: "assistant".into(), content: "Hello".into(), images: vec![] },
             ],
             thinking_mode: Some("thinking".into()),
             account_key: None,
@@ -1441,6 +1476,39 @@ mod tests {
         assert!(body.get("temperature").is_none());
         assert!(body.get("max_output_tokens").is_none());
         assert!(body.get("previous_response_id").is_none());
+    }
+
+    #[test]
+    fn responses_body_sends_user_images_as_input_image_parts() {
+        let image = format!(
+            "data:image/png;base64,{}",
+            base64::engine::general_purpose::STANDARD.encode([137u8, 80, 78, 71])
+        );
+        let body = build_responses_body(&CompletionRequest {
+            model: "gpt-6-astra".into(),
+            system: String::new(),
+            messages: vec![
+                ChatGptMessage {
+                    role: "user".into(),
+                    content: "Regarde cette capture".into(),
+                    images: vec![image.clone(), "data:text/html;base64,AAAA".into()],
+                },
+                ChatGptMessage {
+                    role: "assistant".into(),
+                    content: "Je regarde.".into(),
+                    images: vec![image.clone()],
+                },
+            ],
+            thinking_mode: None,
+            account_key: None,
+        });
+        let parts = body["input"][0]["content"].as_array().unwrap();
+        assert_eq!(parts.len(), 2);
+        assert_eq!(parts[0]["type"], "input_text");
+        assert_eq!(parts[1]["type"], "input_image");
+        assert_eq!(parts[1]["image_url"], image);
+        // Les images d'un message assistant ne sont jamais transmises.
+        assert_eq!(body["input"][1]["content"], "Je regarde.");
     }
 
     #[test]
