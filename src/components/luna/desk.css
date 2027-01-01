@@ -652,7 +652,7 @@
 }
 .agent-launch-grid strong {
   font-weight: 450;
-  color: #c2c6d0;
+  color: var(--luna-muted-strong);
 }
 .agent-launch-grid button:hover strong {
   color: white;
@@ -754,7 +754,7 @@
   padding: 10px;
   width: 100%;
   text-align: left;
-  color: #b4bac7;
+  color: var(--luna-muted-strong);
   border-radius: 6px;
   cursor: pointer;
 }

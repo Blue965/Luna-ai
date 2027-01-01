@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { Loader2, RefreshCw, TriangleAlert } from "lucide-react";
 import { apiFetch } from "@/lib/api-client";
 import { useLunaStore } from "@/hooks/use-luna-store";
+import { useDesktopThemeRoot } from "@/hooks/use-luna-theme";
 import { LunaMark } from "@/components/luna/logo";
 import type { AppPublicConfig, UserProfile } from "@/lib/types";
 import { DesktopAuth } from "./desktop-auth";
@@ -13,6 +14,7 @@ import { DesktopFrame } from "./desktop-frame";
 type Phase = "splash" | "auth" | "ready" | "error";
 
 export function DesktopPage() {
+  useDesktopThemeRoot();
   const [project, setProject] = useState("");
   return (
     <DesktopFrame project={project}>

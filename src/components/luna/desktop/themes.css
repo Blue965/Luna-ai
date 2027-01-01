@@ -1,0 +1,147 @@
+/* ------------------------------------------------------------------ */
+/* Thèmes d'apparence de Luna Desktop                                  */
+/*                                                                     */
+/* Valeurs par défaut = thème Nocturne. Les valeurs réelles sont       */
+/* appliquées sur <html> par src/lib/luna-themes.ts.                   */
+/* ------------------------------------------------------------------ */
+
+:root {
+  --luna-bg: #07070c;
+  --luna-bg-rgb: 7 7 12;
+  --luna-base: #07070c;
+  --luna-sidebar: #0b0b12;
+  --luna-panel: #101019;
+  --luna-panel-rgb: 14 14 23;
+  --luna-raised: #171826;
+  --luna-ink: #f4f4fb;
+  --luna-ink-strong: #fafaff;
+  --luna-muted: #8f8fa8;
+  --luna-muted-strong: #c9c9dc;
+  --luna-line: rgb(255 255 255 / 0.14);
+  --luna-line-rgb: 255 255 255;
+  --luna-accent: #8b5cf6;
+  --luna-accent-rgb: 139 92 246;
+  --luna-deep-rgb: 124 58 237;
+  --luna-soft-rgb: 167 139 250;
+  --luna-accent-strong: #7c3aed;
+  --luna-accent-text: #a78bfa;
+  --luna-accent-ink: #c4b5fd;
+  --luna-accent-pale: #ede9fe;
+  --luna-action: #6d3fe8;
+  --luna-cyan: #22d3ee;
+  --luna-cyan-rgb: 34 211 238;
+  --luna-titlebar: #131721;
+  --luna-titlebar-line: #303547;
+  --luna-titlebar-line-strong: #454a5e;
+  --luna-titlebar-hover: #353a4c;
+}
+
+/* Les ateliers utilisent une teinte d'accent plus claire pour le texte. */
+:root[data-luna-theme] :is(.desk, .luna-workspace) {
+  --luna-accent: var(--luna-accent-text);
+}
+
+/* Aperçus de thème dans les paramètres ------------------------------ */
+
+.dt-theme-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 10px;
+}
+
+.dt-theme-option {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  padding: 10px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.09));
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--card, #101019) 88%, transparent);
+  color: inherit;
+  text-align: left;
+  transition:
+    border-color 0.16s ease,
+    transform 0.16s ease,
+    box-shadow 0.16s ease;
+}
+
+.dt-theme-option:hover {
+  transform: translateY(-1px);
+  border-color: rgb(var(--luna-accent-rgb) / 0.5);
+}
+
+.dt-theme-option[aria-checked="true"] {
+  border-color: rgb(var(--luna-accent-rgb) / 0.85);
+  box-shadow:
+    0 0 0 2px rgb(var(--luna-accent-rgb) / 0.22),
+    0 14px 30px -20px rgb(var(--luna-deep-rgb) / 0.9);
+}
+
+.dt-theme-option:focus-visible {
+  outline: 2px solid var(--luna-accent-text);
+  outline-offset: 2px;
+}
+
+.dt-theme-preview {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 44px;
+  padding: 8px;
+  border-radius: 8px;
+  border: 1px solid rgb(var(--luna-line-rgb) / 0.08);
+}
+
+.dt-theme-preview span {
+  display: block;
+  height: 100%;
+  border-radius: 5px;
+}
+
+.dt-theme-preview span:nth-child(1) {
+  width: 38%;
+}
+
+.dt-theme-preview span:nth-child(2) {
+  flex: 1;
+}
+
+.dt-theme-preview span:nth-child(3) {
+  width: 10px;
+  border-radius: 999px;
+}
+
+.dt-theme-preview span:nth-child(4) {
+  width: 10px;
+  border-radius: 999px;
+}
+
+.dt-theme-option strong {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--foreground, #f4f4fb);
+}
+
+.dt-theme-option small {
+  display: block;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--muted-foreground, #8f8fa8);
+}
+
+.dt-theme-check {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  flex: none;
+  border-radius: 999px;
+  background: rgb(var(--luna-accent-rgb) / 0.2);
+  color: var(--luna-accent-ink);
+}

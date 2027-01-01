@@ -4,6 +4,7 @@
 @import "./components/luna/desk.css";
 @import "./components/luna/site.css";
 @import "./components/luna/desktop/desktop.css";
+@import "./components/luna/desktop/themes.css";
 
 @custom-variant dark (&:is(.dark *));
 

@@ -1,4 +1,4 @@
-import { SignIn, useClerk, useSignIn } from "@clerk/tanstack-react-start";
+﻿import { SignIn, useClerk, useSignIn } from "@clerk/tanstack-react-start";
 import {
   BrainCircuit,
   Gamepad2,
@@ -6,23 +6,26 @@ import {
   ShieldCheck,
   Sparkles,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { LunaMark } from "@/components/luna/logo";
 import { RobloxAuthButton } from "@/components/luna/roblox-auth-button";
 import { isLunaDesktop } from "@/lib/desktop-bridge";
+import { useLunaThemeSelection } from "@/hooks/use-luna-theme";
+import { getLunaTheme, type LunaTheme } from "@/lib/luna-themes";
 import {
   startDesktopRobloxAuth,
   waitForDesktopRobloxHandoff,
 } from "@/lib/desktop-roblox-auth";
 
-const DESKTOP_CLERK_APPEARANCE = {
+function desktopClerkAppearance(theme: LunaTheme) {
+  return {
   variables: {
-    colorPrimary: "#8b5cf6",
-    colorBackground: "#101019",
-    colorText: "#fafafa",
-    colorTextSecondary: "#a1a1aa",
-    colorInputBackground: "#08080d",
-    colorInputText: "#fafafa",
+    colorPrimary: theme.accent,
+    colorBackground: theme.panel,
+    colorText: theme.inkStrong,
+    colorTextSecondary: theme.muted,
+    colorInputBackground: theme.bg,
+    colorInputText: theme.inkStrong,
     colorDanger: "#fb7185",
     borderRadius: "0.75rem",
     fontFamily: "Geist, ui-sans-serif, system-ui, sans-serif",
@@ -42,7 +45,7 @@ const DESKTOP_CLERK_APPEARANCE = {
     dividerLine: "bg-white/10",
     dividerText: "text-zinc-500 text-[11px]",
     formFieldLabel: "text-zinc-300",
-    formFieldInput: "border-white/10 bg-[#08080d] text-zinc-100",
+    formFieldInput: "border-white/10 bg-zinc-950 text-zinc-100",
     formButtonPrimary:
       "bg-violet-600 text-white shadow-none hover:bg-violet-500",
     footerActionText: "text-zinc-500",
@@ -50,12 +53,13 @@ const DESKTOP_CLERK_APPEARANCE = {
     identityPreviewText: "text-zinc-200",
     identityPreviewEditButton: "text-violet-400",
     formResendCodeLink: "text-violet-400",
-    otpCodeFieldInput: "border-white/10 bg-[#08080d] text-zinc-100",
+    otpCodeFieldInput: "border-white/10 bg-zinc-950 text-zinc-100",
     alertText: "text-rose-300",
     formFieldErrorText: "text-rose-400",
     formFieldWarningText: "text-amber-300",
   },
 } as const;
+}
 
 const FEATURES: Array<{
   icon: React.ComponentType<{ className?: string; size?: number }>;
@@ -87,6 +91,8 @@ const ROBLOX_DESKTOP_ERROR =
 
 export function DesktopAuth() {
   const clerk = useClerk();
+  const { themeId } = useLunaThemeSelection();
+  const clerkAppearance = useMemo(() => desktopClerkAppearance(getLunaTheme(themeId)), [themeId]);
   const { signIn } = useSignIn();
   const abortRef = useRef<AbortController | null>(null);
   const [busy, setBusy] = useState(false);
@@ -276,7 +282,7 @@ export function DesktopAuth() {
               routing="hash"
               signUpUrl="/sign-up"
               fallbackRedirectUrl="/desktop"
-              appearance={DESKTOP_CLERK_APPEARANCE}
+              appearance={clerkAppearance}
             />
           </div>
 

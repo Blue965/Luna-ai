@@ -39,6 +39,7 @@ import {
 import { UserAvatar } from "@/components/luna/user-avatar";
 import { DemoBadge } from "@/components/luna/demo-badge";
 import { ProvidersSettings } from "@/components/luna/providers-settings";
+import { DesktopAppearanceCard, isDesktopAppearanceContext } from "@/components/luna/desktop-appearance-card";
 import { useLunaStore } from "@/hooks/use-luna-store";
 import { toast } from "sonner";
 import { AVATAR_COLORS, preferencesSchema, profileUpdateSchema } from "@/lib/validation";
@@ -496,6 +497,8 @@ export function ParametresView() {
           </div>
         </div>
       </section>
+
+      {isDesktopAppearanceContext() ? <DesktopAppearanceCard /> : null}
 
       {/* Fournisseurs IA personnels (BYOK) */}
       <ProvidersSettings />
