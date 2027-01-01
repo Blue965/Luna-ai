@@ -1,4 +1,4 @@
-# Luna Desktop (v0.4.5)
+# Luna Desktop (v0.4.6)
 
 Application Windows **Rust + Tauri 2** qui ouvre l'expérience dédiée
 **Luna Desktop** (`https://luna-studio-ai.vercel.app/desktop`) dans une fenêtre
@@ -41,7 +41,12 @@ native et la relie aux serveurs **MCP locaux de Roblox Studio et de Blender**.
 - l'origine distante autorisée par l'ACL Tauri est uniquement
   `https://luna-studio-ai.vercel.app/*`, avec les commandes locales
   `app_info`, `studio_probe`, `studio_call_tool`, `blender_probe`,
-  `blender_call_tool` et les commandes `chatgpt_*`.
+  `blender_call_tool`, `screen_capture` et les commandes `chatgpt_*` ;
+- l'outil `screen_capture` prend une capture d'écran locale (fenêtre de jeu
+  Roblox, Roblox Studio ou écran principal) encodée en PNG et l'affiche dans
+  la réponse ; le chat accepte aussi les fichiers texte/code et les images
+  joints, ainsi qu'un sélecteur d'effort de réflexion Rapide / Équilibré /
+  Approfondi.
 
 ## Sign in with ChatGPT (sans clé API)
 
@@ -102,14 +107,14 @@ Windows (macOS est prévu dans le code de résolution du lanceur).
 
 Version compilée Windows (GitHub Releases) :
 
-<https://github.com/Blue965/Luna-ai/releases/download/desktop-v0.4.5/Luna-Desktop-0.4.5-windows-x64.exe>
+<https://github.com/Blue965/Luna-ai/releases/download/desktop-v0.4.6/Luna-Desktop-0.4.6-windows-x64.exe>
 
 Pour publier une nouvelle version, joindre le build Windows à la release
 `desktop-v<VERSION>` sous le nom `Luna-Desktop-<VERSION>-windows-x64.exe`.
 Avant de changer le téléchargement proposé sur le site, lancer depuis la racine :
 
 ```powershell
-.\desktop\verify-release.ps1 -Version 0.4.5 -Promote
+.\desktop\verify-release.ps1 -Version 0.4.6 -Promote
 ```
 
 Le script vérifie la version Windows du binaire local, télécharge le fichier
