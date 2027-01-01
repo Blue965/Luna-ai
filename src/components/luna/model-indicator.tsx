@@ -113,6 +113,7 @@ export function ModelIndicator() {
         <Tooltip>
           <TooltipTrigger asChild>
             <Button
+              type="button"
               variant="outline"
               size="sm"
               onClick={() => setOpen(true)}

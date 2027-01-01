@@ -54,6 +54,7 @@ import { MarkdownContent } from "@/components/luna/markdown-content";
 import { DemoBadge } from "@/components/luna/demo-badge";
 import { ModelUsageBadge } from "@/components/luna/model-usage-badge";
 import { ModelIndicator } from "@/components/luna/model-indicator";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { PlanCard } from "@/components/luna/plan-card";
 import { QuestionnaireCard } from "@/components/luna/questionnaire-card";
 import { StudioDialog } from "@/components/luna/studio-dialog";
@@ -1817,8 +1818,10 @@ export function MissionView({
                   rows={2}
                   maxLength={MESSAGE_LIMIT}
                   aria-label="Message pour Luna"
+                  title="Entrée pour envoyer · Maj+Entrée pour une ligne"
                 />
                 <div className="mwx-composer-bar">
+                  <div className="mwx-composer-tools">
                   <button
                     type="button"
                     className="mwx-icon-btn mwx-attach-btn"
@@ -1834,6 +1837,14 @@ export function MissionView({
                   >
                     <Paperclip size={15} aria-hidden="true" />
                   </button>
+                  <Popover>
+                    <PopoverTrigger asChild>
+                      <button type="button" className="mwx-mode-btn" aria-label="Options du message">
+                        <BrainCircuit size={15} aria-hidden="true" /> Options
+                      </button>
+                    </PopoverTrigger>
+                    <PopoverContent side="top" align="start" collisionPadding={12} aria-label="Options du message">
+                  <p className="mb-2 text-sm font-medium">Effort de réflexion</p>
                   <div
                     className="mwx-effort"
                     role="group"
@@ -1865,6 +1876,7 @@ export function MissionView({
                       </button>
                     ))}
                   </div>
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     className="mwx-mode-btn"
@@ -1886,11 +1898,11 @@ export function MissionView({
                     }}
                   >
                     <ListChecks size={14} />{" "}
-                    <span className="mwx-mode-label">Questions</span>
+                    <span>Questions</span>
                   </button>
                   <button
                     type="button"
-                    className="mwx-icon-btn"
+                    className="mwx-mode-btn"
                     aria-label="Sons des étapes"
                     aria-pressed={soundEnabled}
                     title={
@@ -1917,28 +1929,32 @@ export function MissionView({
                     ) : (
                       <VolumeX size={15} />
                     )}
+                    <span>Sons {soundEnabled ? "activés" : "coupés"}</span>
                   </button>
-                  <div className="mwx-model">
-                    <ModelIndicator />
                   </div>
-                  <span className="mwx-spacer" />
-                  <span className="mwx-hint">
-                    Entrée pour envoyer · Maj+Entrée pour une ligne
-                  </span>
-                  <button
-                    type="submit"
-                    className="mwx-send"
-                    disabled={
-                      (!input.trim() && attachments.length === 0) ||
-                      busy ||
-                      loadingHistory ||
-                      coolingDown ||
-                      readingFiles
-                    }
-                    aria-label="Envoyer le message"
-                  >
-                    <ArrowUp size={17} aria-hidden="true" />
-                  </button>
+                    </PopoverContent>
+                  </Popover>
+                  </div>
+                  <div className="mwx-composer-actions">
+                    <div className="mwx-model">
+                      <ModelIndicator />
+                    </div>
+                    <button
+                      type="submit"
+                      className="mwx-send"
+                      disabled={
+                        (!input.trim() && attachments.length === 0) ||
+                        busy ||
+                        loadingHistory ||
+                        coolingDown ||
+                        readingFiles
+                      }
+                      aria-label="Envoyer le message"
+                      title="Envoyer (Entrée) · Maj+Entrée pour une ligne"
+                    >
+                      <ArrowUp size={17} aria-hidden="true" />
+                    </button>
+                  </div>
                 </div>
               </div>
             </form>
